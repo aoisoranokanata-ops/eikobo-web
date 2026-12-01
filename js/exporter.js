@@ -23,6 +23,46 @@ const Exporter = (() => {
     return [even(P.width * k), even(P.height * k)];
   }
 
+  // ---- ファイル名 ------------------------------------------------------------------------
+  // 作品の名前（「無題」で始まる時は一番長く映る動画の元のファイル名）＋変えた内容（_1080p_AI高画質 など）。
+  // exe の export.output_stem と同じ決め方。まとめて書き出し（batch.js）も使う。
+  const AI_NAME = { general: 'AI高画質', light: 'AI細部', anime: 'AIアニメ' };
+
+  /** 範囲 [a, b) で一番長く映っている動画の素材 ID（無ければ null） */
+  function mainMedia(P, a, b) {
+    const shown = new Map();
+    for (const c of Object.values(P.clips)) {
+      const m = c.media && P.media[c.media];
+      if (!m || m.kind !== 'video' || !c.enabled) continue;
+      const n = Math.min(b, Proj.end(c)) - Math.max(a, c.start);
+      if (n > 0) shown.set(c.media, (shown.get(c.media) || 0) + n);
+    }
+    let best = null;
+    for (const [id, n] of shown) if (!best || n > shown.get(best)) best = id;
+    return best;
+  }
+
+  /** o = {a, b, width, height, subtitles, ai: {kind, all} | null} → 拡張子なしのファイル名 */
+  function exportName(P, o) {
+    const total = Proj.duration(P);
+    let base = P.name || '';
+    if (!base || /^無題/.test(base)) {
+      const id = mainMedia(P, o.a, o.b) || Object.keys(P.media).find((k) => P.media[k].kind === 'video' || P.media[k].kind === 'audio');
+      const m = id && P.media[id];
+      if (m && m.name) base = m.name.replace(/\.[^.]+$/, '');
+    }
+    const parts = [base];
+    if (o.a > 0 || o.b < total) parts.push('範囲');
+    if (o.width !== even(P.width) || o.height !== even(P.height)) parts.push(`${Math.min(o.width, o.height)}p`);
+    if (o.ai && aiTargets(P, o.a, o.b, o.width, o.ai.all).ids.size) parts.push(AI_NAME[o.ai.kind] || 'AI');
+    const clips = Object.values(P.clips).filter((c) => c.enabled && c.start < o.b && Proj.end(c) > o.a);
+    if (clips.some((c) => c.media && c.stab && c.stab.on)) parts.push('手ぶれ補正');
+    if (clips.some((c) => c.grade && !Grade.isIdentity(c.grade))) parts.push('色補正');
+    if (clips.some((c) => c.afx && c.afx.denoise)) parts.push('ノイズ除去');
+    if (o.subtitles === false && Proj.subtitleClips(P).length) parts.push('字幕なし');
+    return safeName(parts.filter(Boolean).join('_'));
+  }
+
   // ---- AI 高画質化の対象 ---------------------------------------------------------------
   /** 範囲 [a, b) で AI を掛ける動画クリップ → {ids: Set, frames, pixels（コマ × 画素）} */
   function aiTargets(P, a, b, outW, all) {
@@ -156,7 +196,19 @@ const Exporter = (() => {
     const subs = h('input', { type: 'checkbox', checked: pref.subs !== false });
     const est = h('p', { class: 'hint' });
     const timeEst = h('p', { class: 'export-time' });
+    const fname = h('input', { type: 'text', class: 'wide-input', autocapitalize: 'off', autocomplete: 'off' });
+    let autoName = '';
+    const current = () => {
+      const r = range.value === 'sel' ? selRange : [0, total];
+      const [w, hh] = outSize(P, size.value);
+      return { a: r[0], b: r[1], width: w, height: hh, subtitles: !hasSubs || subs.checked,
+        ai: aiKind.value && !aiKind.disabled && !(gpu && !gpu.webgpu) ? { kind: aiKind.value, all: aiAll.checked } : null };
+    };
     const update = () => {
+      // ファイル名: 自分で書き換えていなければ、設定に合わせて付け直す
+      const nm = exportName(P, current());
+      if (!fname.value || fname.value === autoName) fname.value = nm;
+      autoName = nm;
       const [w, hh] = outSize(P, size.value);
       const r = range.value === 'sel' ? selRange : [0, total];
       const sec = (r[1] - r[0]) / fps;
@@ -185,7 +237,7 @@ const Exporter = (() => {
           + (AiEnhance.measured() ? '' : 'AI の速さは端末で大きく変わります。「今のコマで試す」で測ると、上の時間がこの端末に合います。');
       }
     };
-    [range, size, quality, aiKind, aiAll].forEach((s) => s.addEventListener('change', update));
+    [range, size, quality, aiKind, aiAll, subs].forEach((s) => s.addEventListener('change', update));
     aiTry.addEventListener('click', async () => {
       const r = range.value === 'sel' ? selRange : [0, total];
       const [w, hh] = outSize(P, size.value);
@@ -199,17 +251,29 @@ const Exporter = (() => {
       h('label', null, '画質', quality),
       hasSubs ? h('label', { class: 'inline' }, subs, '字幕を動画に入れる（焼き込み）') : null,
       est,
+      h('label', null, 'ファイル名', fname),
+      h('p', { class: 'hint' }, '元の名前の後ろに、変えた内容（大きさ・AI 高画質化・手ぶれ補正など）を付けています。書き換えてもかまいません（.mp4 は自動）。'),
       aiBox,
       timeEst,
       h('p', { class: 'hint' }, '書き出し中は画面を開いたままにしてください（他のアプリに切り替えると止まります）。'));
-    const ok = await showDialog({ title: '書き出し（MP4）', body, buttons: [{ label: 'やめる', value: false }, { label: '書き出す', value: true, primary: true }] });
+    const ok = await showDialog({
+      title: '書き出し（MP4）', body,
+      buttons: [{ label: 'やめる', value: false }, { label: 'まとめて書き出しに登録', value: 'batch' }, { label: '書き出す', value: true, primary: true }],
+    });
     if (!ok) return;
     const r = range.value === 'sel' ? selRange : [0, total];
     const [w, hh] = outSize(P, size.value);
     // 次の書き出しのために覚える（AI は使えない端末でも選んだ種類を覚えておく）
     saveLs(PREF_KEY, { short: Math.min(w, hh), quality: quality.value, ai: aiKind.value, aiAll: aiAll.checked, subs: hasSubs ? subs.checked : pref.subs !== false });
-    const ai = aiKind.value && !aiKind.disabled ? { kind: aiKind.value, all: aiAll.checked } : null;
-    await run(P, { a: r[0], b: r[1], width: w, height: hh, bitrate: bitrateFor(quality.value, w, hh, fps), subtitles: !hasSubs || subs.checked, ai });
+    if (ok === 'batch') {
+      // この作品を登録し、今の設定（大きさ・画質・AI・字幕）をまとめて書き出しの設定にする
+      Batch.setOpts({ size: size.value === 'full' ? 'full' : String(Math.min(w, hh)), quality: quality.value, ai: aiKind.disabled ? '' : aiKind.value, aiAll: aiAll.checked, subtitles: !hasSubs || subs.checked });
+      Batch.add(P.id);
+      toast(`「${P.name}」をまとめて書き出しに登録しました（${Batch.ids().length} 本）`, 3500);
+      return;
+    }
+    const o = current();
+    await run(P, { ...o, bitrate: bitrateFor(quality.value, w, hh, fps), name: fname.value.trim() || exportName(P, o) });
   }
 
   // ---- 1 コマの描画（書き出しと「今のコマで試す」で共通） ---------------------------------------
@@ -493,7 +557,7 @@ const Exporter = (() => {
     if (n <= 0) return;
     let cancelled = false;
     const isCancelled = () => cancelled;
-    const pb = progressBox('書き出しています', () => { cancelled = true; }, '画面を開いたままにしてください。');
+    const pb = progressBox(o.title || '書き出しています', () => { cancelled = true; }, '画面を開いたままにしてください。');
     let wake = null;
     try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch { /* 無くてもよい */ }
     Engine.pause();
@@ -503,7 +567,7 @@ const Exporter = (() => {
     const t0 = performance.now();
     try {
       if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; }
-      await Store.removeExport();
+      await Store.removeExport(o.keepOthers ? (o.tmp || TMP) : undefined);   // まとめて書き出しは前の分を残す
       await Promise.all([Telop.load(), Motion.load()]);
       const vcfg = await videoConfig(o.width, o.height, fps, o.bitrate);
       if (!vcfg) throw new Error(`この端末では ${o.width}×${o.height} の H.264 に書き出せません。大きさを下げてみてください。`);
@@ -549,7 +613,7 @@ const Exporter = (() => {
       const [num, den] = [P.fps_num, P.fps_den || 1];
       const timescale = den === 1 ? num * 1000 : num;
       const frameDur = den === 1 ? 1000 : den;
-      sink = await Store.openStream(TMP);
+      sink = await Store.openStream(o.tmp || TMP);
       let mux = null;
       let avcC = null;
       const outQ = [];
@@ -616,17 +680,18 @@ const Exporter = (() => {
       const body = await sink.close();
       sink = null;
       const type = mov ? 'video/quicktime' : 'video/mp4';
-      const name = safeName(P.name) + (mov ? '.mov' : '.mp4');
+      const name = safeName((o.name || exportName(P, o)).replace(/\.(mp4|mov)$/i, '')) + (mov ? '.mov' : '.mp4');
       const file = new File([head, body], name, { type });
       pb.close();
       const sec = (performance.now() - t0) / 1000;
       learnBase((performance.now() - tWork) / 1000 - painter.aiSec, n * o.width * o.height);
-      deliver(file, sec, mov, n / fps, aInfo);
+      if (!o.quiet) deliver(file, sec, mov, n / fps, aInfo);
       return file;
     } catch (err) {
       pb.close();
       if (encoder && encoder.state !== 'closed') { try { encoder.close(); } catch { /* 済み */ } }
       if (sink) await sink.abort();
+      if (o.quiet) throw err;                // まとめて書き出しが受け取る（やめた時も 'cancel'）
       if (err && err.message === 'cancel') { toast('書き出しをやめました'); return null; }
       console.error(err);
       showDialog({ title: '書き出せませんでした', body: String((err && err.message) || err) });
@@ -640,7 +705,7 @@ const Exporter = (() => {
   }
 
   function safeName(s) {
-    return (s || '映工房').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || '映工房';
+    return (s || '映工房').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120) || '映工房';
   }
 
   /** 書き出した音声の説明（1 行） */
@@ -682,5 +747,5 @@ const Exporter = (() => {
     loop();
   }
 
-  return { open, run, videoConfig, aacSupported, outSize, aiTargets, framePainter, tryAi, verifyAac };
+  return { open, run, videoConfig, aacSupported, outSize, aiTargets, framePainter, tryAi, verifyAac, exportName, bitrateFor, safeName, QUALITY };
 })();

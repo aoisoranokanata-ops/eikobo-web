@@ -232,6 +232,17 @@ button.accent { background: #5a3a22; border-color: #bf6a37; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* AI 高画質化（書き出しの画面） */
+.card { position: relative; }
+.card-batch { position: absolute; left: 6px; top: 6px; background: var(--accent2); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 10px; z-index: 1; }
+.batch-list { display: grid; gap: 6px; max-height: 40vh; overflow: auto; -webkit-overflow-scrolling: touch; }
+.batch-row { display: flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 8px; padding: 6px 8px; }
+.batch-no { color: var(--muted); width: 1.6em; text-align: right; }
+.batch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-name small { display: block; color: var(--muted); font-size: 12px; white-space: normal; }
+.batch-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.batch-pick { display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
+a.button { display: inline-grid; place-items: center; text-decoration: none; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
+a.button.small { min-height: 30px; padding: 0 9px; font-size: 13px; }
 .ai-box { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; display: grid; gap: 8px; }
 .ai-compare { position: relative; max-width: 100%; line-height: 0; background: #000; border-radius: 6px; overflow: hidden; }
 .ai-compare canvas { display: block; width: 100%; height: auto; }

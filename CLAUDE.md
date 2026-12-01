@@ -28,6 +28,7 @@
 | js/aienhance.js | AI 高画質化（Real-ESRGAN の小さい版を onnxruntime-web の WebGPU で、4 倍） |
 | js/mux.js | MP4 / MOV を組み立てる（moov を前に。H.264＋AAC、AAC が無ければ MOV＋16bit PCM） |
 | js/exporter.js | 書き出しの画面と本体（音声は OfflineAudioContext → AudioEncoder、映像は 1 コマずつ → VideoEncoder） |
+| js/batch.js | まとめて書き出し（登録は localStorage の eikobo-web:batch、作品を 1 本ずつ開いて Exporter.run） |
 | js/stream-worker.js | 書き出しの中身を OPFS（eikobo-web/export/）へ流す Worker |
 | js/telop.js | テロップのスタイル・カタログ（assets/telop_styles を展開して 100 種）、字幕の既定、話者の吹き出しの既定、書体の置き換え |
 | js/textrender.js | 文字を描く（帯 → 影 → 光彩 → 縁 → 塗り、1 行・1 文字ごとの層の絵、吹き出し）。exe の subrender.py の移植 |
@@ -192,6 +193,20 @@
 - 確かめ方: Playwright で accounts.google.com・googleapis.com を route で偽物にして（302 で oauth.html#access_token=…、
   resumable は Location と 308 + Range）、小窓とページごと（window.open = () => null）の両方を通した。
 
+### 書き出しのファイル名・まとめて書き出し（v1.4.0、2026-12-01）
+- タイムラインの「分割」の右にも「書き出し」（#btnExport2）。
+- ファイル名は `Exporter.exportName`（exe の `export.output_stem` と同じ決め方）: 作品の名前（「無題」で始まる時は範囲で一番長く映る
+  動画の元のファイル名）＋「_範囲」「_1080p」（作品と違う大きさの短い辺）「_AI高画質 / AI細部 / AIアニメ」（掛かる動画がある時）
+  「_手ぶれ補正」「_色補正」「_ノイズ除去」「_字幕なし」。書き出しの画面の欄は、自分で書き換えていなければ設定のたびに付け直す。
+- まとめて書き出し（js/batch.js）: 作品の ID の並びと設定（大きさ・画質・AI・字幕）を localStorage に。**書き出しは Engine の
+  今の作品を使う**（visibleClips・drawFrame）ので、1 本ずつ `App.openProject` してから `Exporter.run(P, {quiet, keepOthers, tmp, name})`。
+  出来たファイルは OPFS の export/ に batch_<n>.bin で並べ（keepOthers で前の分を消さない）、最後に navigator.share({files}) でまとめて。
+  動画ファイルからの登録は 1 本ずつ作品を作って App.importFiles（空の作品は大きさを動画に合わせて並べる）。終わったら元の作品か一覧へ戻る。
+- 確かめ: blur480.mp4・shaky.mp4 を「動画を読み込んで登録」→ 720p・AIアニメで 2 本 81 秒（PC の Chrome、RTX 3060）、
+  名前は blur480_720p_AIアニメ.mp4・shaky_720p_AIアニメ.mp4、960×720 / 1280×720 で読めた。
+- 結果の画面: まとめて共有・保存（navigator.share の files）、1 本ずつ共有・ダウンロード、Google Drive にまとめて保存（設定済みの時。
+  1 本目の GDrive.go でサインイン → 残りは続けて）。書き出しの画面の「まとめて書き出しに登録」は前回の設定（eikobo-web:export）も同時に覚える。
+
 ## 確かめ方
 - 開発サーバー: `.claude/launch.json` の `eikobo-web`（`python eikobo-web/tools/devserver.py 8678`）。no-store、`PUT /tools/fixtures/<名前>` で
   ブラウザから PNG などを書き出せる（画面が撮れない時はこれで canvas を見る）。
@@ -227,6 +242,8 @@
    iPad 実機で AAC のまま音が出ることを確認済み。
 9. **書き出しを手軽に（v1.3.0、2026-11-03）**: 書き出しの設定を前回のまま使う、書き出しにかかる時間をこの端末の速さで見積もる。
    ユーザーの使い方（2026-11-03）: iPad では AI で作った 5〜10 秒の動画・その他の動画の簡単なカット編集と、短い尺の 480p からの AI 高画質化が実用的。
+10. **まとめて書き出し・ファイル名（v1.4.0、2026-12-01）**: 書き出しボタンを分割の横にも、ファイル名に元の名前＋変えた内容、
+   作品・動画のまとめて書き出し（AI 高画質化をたくさんの動画に）。
 
 ## 既知の割り切り（フェーズ1）
 - 音声は作品を開いている間メモリに置く（10 分のステレオで約 230MB）。とても長い素材は重い。エフェクトを掛けたクリップは

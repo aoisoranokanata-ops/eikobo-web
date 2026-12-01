@@ -155,8 +155,11 @@ const App = (() => {
       const more = h('button', { class: 'card-more', 'aria-label': 'その他', onclick: (e) => { e.stopPropagation(); projectMenu(pr); } }, '⋯');
       grid.append(h('div', { class: 'card', onclick: () => openProject(pr.id) },
         h('div', { class: 'card-cover' }, pr.cover ? h('img', { src: pr.cover, alt: '' }) : h('span', null, '映'), h('span', { class: 'card-dur' }, fmtDur(pr.total || 0))),
+        Batch.has(pr.id) ? h('span', { class: 'card-batch' }, 'まとめて書き出し') : null,
         h('div', { class: 'card-body' }, h('div', { class: 'card-name' }, pr.name), h('div', { class: 'card-meta' }, `${pr.width}×${pr.height}・${fmtDate(pr.modified)}`), more)));
     }
+    const nb = Batch.ids().length;
+    $('#btnBatch').textContent = nb ? `まとめて書き出し（${nb}）` : 'まとめて書き出し';
     const est = await Store.estimate();
     const persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted().catch(() => false) : false;
     const info = $('#storageInfo');
@@ -170,9 +173,16 @@ const App = (() => {
   async function projectMenu(pr) {
     const v = await showDialog({
       title: pr.name,
-      buttons: [{ label: '名前を変える', value: 'rename' }, { label: '複製', value: 'dup' }, { label: 'Windows 版へ・バックアップ（.zip）', value: 'zip' }, { label: '☁️ Google Drive にバックアップ', value: 'drive' }, { label: '削除', value: 'del', danger: true }, { label: '閉じる', value: null }],
+      buttons: [{ label: Batch.has(pr.id) ? 'まとめて書き出しから外す' : 'まとめて書き出しに登録', value: 'batch' },
+        { label: '名前を変える', value: 'rename' }, { label: '複製', value: 'dup' }, { label: 'Windows 版へ・バックアップ（.zip）', value: 'zip' }, { label: '☁️ Google Drive にバックアップ', value: 'drive' }, { label: '削除', value: 'del', danger: true }, { label: '閉じる', value: null }],
     });
     if (v === 'zip') { await exportBundle(pr); return; }
+    if (v === 'batch') {
+      if (Batch.has(pr.id)) Batch.remove(pr.id); else Batch.add(pr.id);
+      toast(Batch.has(pr.id) ? `「${pr.name}」をまとめて書き出しに登録しました` : '登録から外しました');
+      renderHome();
+      return;
+    }
     if (v === 'drive') { await GDrive.backupDialog([pr.id], `「${pr.name}」`); return; }
     if (v === 'rename') {
       const name = await askText('作品の名前', pr.name);
@@ -1071,6 +1081,8 @@ const App = (() => {
     on('#btnZoomOut', () => Timeline.zoom(1 / 1.5));
     on('#btnZoomFit', () => Timeline.fitAll());
     on('#btnExport', () => { if (P) Exporter.open(P, Timeline.selected()); });
+    on('#btnExport2', () => { if (P) Exporter.open(P, Timeline.selected()); });
+    on('#btnBatch', async () => { await Batch.open(); if (!P) renderHome(); });
     on('#btnBin', () => { $('#inspector').classList.remove('open'); $('#bin').classList.toggle('open'); });
     on('#btnInspector', () => { $('#bin').classList.remove('open'); $('#inspector').classList.toggle('open'); });
     document.addEventListener('keydown', onKey);
