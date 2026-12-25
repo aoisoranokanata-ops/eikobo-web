@@ -37,6 +37,18 @@ const Engine = (() => {
     requestDraw();
   }
 
+  /**
+   * 別の作品（SNS の形にした写しなど）で書き出す間だけ、今の作品を差し替える。プレビューは描かない。
+   */
+  let swapped = false;
+  async function withProject(q, fn) {
+    if (q === p) return fn();
+    pause();
+    const keep = p;
+    p = q; swapped = true;
+    try { return await fn(); } finally { p = keep; swapped = false; if (p) resize(); requestDraw(); }
+  }
+
   function clearPool() {
     for (const e of pool.values()) dropElement(e);
     pool.clear();
@@ -151,6 +163,9 @@ const Engine = (() => {
     trimPool(keep);
   }
 
+  /** その時の再生の速さ（動画の要素が受け付ける範囲に） */
+  const rateAt = (c, fr) => clamp(Proj.speedAt(c, clamp(fr - c.start, 0, c.duration)), 0.0625, 16);
+
   /** 再生中: 時計に合わせる */
   function syncPlaying(fr) {
     const keep = new Set();
@@ -164,14 +179,14 @@ const Engine = (() => {
       const target = Math.max(0, Proj.srcAt(p, c, fr));
       if (v.paused) {
         if (Math.abs(v.currentTime - target) > 0.08) v.currentTime = target;
-        v.playbackRate = c.speed;
+        v.playbackRate = rateAt(c, fr);
         v.play().catch(() => {});
         continue;
       }
       if (v.seeking) continue;
       const diff = target - v.currentTime;
       if (Math.abs(diff) > 0.4) { v.currentTime = target + 0.05; continue; }
-      const want = c.speed * (1 + clamp(diff * 0.8, -0.12, 0.12));
+      const want = rateAt(c, fr) * (1 + clamp(diff * 0.8, -0.12, 0.12));
       if (Math.abs(v.playbackRate - want) > 0.01) v.playbackRate = want;
     }
     // これから始まるクリップは頭で待たせておく
@@ -206,10 +221,6 @@ const Engine = (() => {
     nodes = [];
   }
 
-  /**
-   * 鳴らす音声クリップの一覧（exe の audio.py の _entries と同じ）。トランジションのある切れ目は前後をはみ出させて
-   * 等パワーのクロスフェード: xIn = [前へはみ出すフレーム, 全長]、xOut = [後ろへはみ出すフレーム, 全長]。
-   */
   /**
    * 鳴らす音声クリップの一覧（exe の audio.py の _entries と同じ）。トランジションのある切れ目は前後をはみ出させて
    * 等パワーのクロスフェード: xIn = [前へはみ出すフレーム, 全長]、xOut = [後ろへはみ出すフレーム, 全長]。
@@ -255,12 +266,22 @@ const Engine = (() => {
     if (from >= to) return;
     let when = T(from);
     let off = Proj.srcAt(pp, c, from) - au.offset;
-    let dur = (to - from) / f * c.speed;
+    const ramp = Proj.isRamp(c);
+    if (ramp && off < 0) {
+      // 素材の頭より前は無音。速度が変わるので、音が始まるフレームを二分法で探す
+      let a = from, b = to;
+      for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (Proj.srcAt(pp, c, m) < au.offset) a = m; else b = m; }
+      from = b; when = T(from); off = Math.max(0, Proj.srcAt(pp, c, from) - au.offset);
+      if (from >= to) return;
+    }
+    const v0 = Proj.speedAt(c, from - c.start), v1 = Proj.speedAt(c, to - c.start);
+    let dur = ramp ? Proj.srcOff(c, to - c.start, f) - Proj.srcOff(c, from - c.start, f) : (to - from) / f * c.speed;
     if (off < 0) { when += -off / c.speed; dur += off; off = 0; }
     if (dur <= 0 || off >= au.buffer.duration) return;
     const src = cx.createBufferSource();
     src.buffer = au.buffer;
-    src.playbackRate.value = c.speed;
+    src.playbackRate.value = v0;
+    if (ramp) { src.playbackRate.setValueAtTime(v0, when); src.playbackRate.linearRampToValueAtTime(v1, T(to)); }
     const gain = cx.createGain();
     const span = T(to) - T(from);
     const n = Math.max(2, Math.min(30000, Math.ceil(span * 50) + 1));
@@ -535,6 +556,7 @@ const Engine = (() => {
   }
 
   function loop() {
+    if (!p || !playing) return;
     raf = requestAnimationFrame(loop);
     const fr = clockFrame();
     const endF = Proj.duration(p);
@@ -559,7 +581,7 @@ const Engine = (() => {
 
   /** 画面の大きさに合わせて canvas を作り直す（画素は作品の大きさまで） */
   function resize() {
-    if (!canvas || !p) return;
+    if (!canvas || !p || swapped) return;
     const box = canvas.parentElement.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     const ar = p.width / p.height;
@@ -575,8 +597,8 @@ const Engine = (() => {
   }
 
   /** 素材の w×h を置く中心と大きさ（作品の画素）。tr = キーフレームを反映した値（省略でクリップの値） */
-  function placement(c, mw, mh, tr = c) {
-    const cw = p.width, ch = p.height;
+  function placement(c, mw, mh, tr = c, pp = p) {
+    const cw = pp.width, ch = pp.height;
     let s;
     if (c.fit === 'fill') s = Math.max(cw / mw, ch / mh);
     else if (c.fit === 'none') s = 1;
@@ -617,6 +639,7 @@ const Engine = (() => {
     target.globalAlpha = 1;
     target.fillStyle = '#000';
     target.fillRect(0, 0, target.canvas.width, target.canvas.height);
+    if (p.backdrop) drawBackdrop(target, k, fr, getSource);
     for (const st of trackStates(fr)) {
       if (st.kind === 'single') drawClip(target, k, st.c, fr, getSource);
       else drawTransition(target, k, st, fr, getSource);
@@ -624,6 +647,39 @@ const Engine = (() => {
     target.globalAlpha = 1;
     target.setTransform(1, 0, 0, 1, 0, 0);
     if (opts.subtitles !== false) TelopDraw.drawSubtitles(target, p, fr, k, fadeFactor);
+  }
+
+  /** 余白を、一番下の映像を広げてぼかした絵で埋める（SNS の形にした書き出し。exe の _draw_backdrop） */
+  let bdA = null, bdB = null;
+  function drawBackdrop(target, k, fr, getSource) {
+    const c = visibleClips(fr).find((x) => x.media);
+    if (!c) return;
+    const W = target.canvas.width, H = target.canvas.height;
+    drawClip(target, k, { ...c, fit: 'fill', scale: 1, pos_x: 0, pos_y: 0, rotation: 0, opacity: 1, fade_in: 0, fade_out: 0, keys: null, stab: null, fx: null }, fr, getSource);
+    bdA = bdA || document.createElement('canvas');
+    bdB = bdB || document.createElement('canvas');
+    const w = Math.max(8, Math.floor(W / 12)), hh = Math.max(8, Math.floor(H / 12));
+    bdA.width = w * 4; bdA.height = hh * 4; bdB.width = w; bdB.height = hh;      // 2 回に分けて縮める（1 回だと飛び飛びに拾う）
+    const ga = bdA.getContext('2d'), gb = bdB.getContext('2d', { willReadFrequently: true });
+    ga.imageSmoothingQuality = gb.imageSmoothingQuality = 'high';
+    ga.drawImage(target.canvas, 0, 0, w * 4, hh * 4);
+    gb.drawImage(bdA, 0, 0, w, hh);
+    const im = gb.getImageData(0, 0, w, hh), s = im.data, t = new Float32Array(s.length);
+    const ker = Array.from({ length: 19 }, (_, i) => Math.exp(-((i - 9) ** 2) / 18)), sum = ker.reduce((a, b) => a + b, 0);
+    for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) for (let q = 0; q < 3; q++) {
+      let v = 0;
+      for (let i = -9; i <= 9; i++) v += s[(y * w + clamp(x + i, 0, w - 1)) * 4 + q] * ker[i + 9];
+      t[(y * w + x) * 4 + q] = v / sum;
+    }
+    for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) for (let q = 0; q < 3; q++) {
+      let v = 0;
+      for (let i = -9; i <= 9; i++) v += t[(clamp(y + i, 0, hh - 1) * w + x) * 4 + q] * ker[i + 9];
+      s[(y * w + x) * 4 + q] = v / sum * 0.55;
+    }
+    gb.putImageData(im, 0, 0);
+    target.setTransform(1, 0, 0, 1, 0, 0);
+    target.globalAlpha = 1;
+    target.drawImage(bdB, 0, 0, W, H);
   }
 
   /** 1 つのクリップを描く（キーフレーム・フェード・切り抜き・色調補正） */
@@ -656,6 +712,7 @@ const Engine = (() => {
         const graded = Grade.apply(s.img, iw, ih, c.grade, dw * k, dh * k);
         if (graded) { img = graded; iw = graded.width; ih = graded.height; }
       }
+      const fxd = c.fx && Effects.active(c.fx) ? applyFx(c, img, iw, ih, s.rot || 0, pl, k, Math.floor(fr) - c.start) : null;
       target.setTransform(k, 0, 0, k, 0, 0);
       target.translate(pl.cx, pl.cy);
       if (pl.rot) target.rotate(pl.rot * Math.PI / 180);
@@ -667,8 +724,9 @@ const Engine = (() => {
         if (st.a) target.rotate(st.a);
         if (st.s !== 1) target.scale(st.s, st.s);
       }
-      if (s.rot) target.rotate(s.rot * Math.PI / 180);
       target.globalAlpha = alpha;
+      if (fxd) { target.drawImage(fxd.img, -pl.w / 2 + fxd.x, -pl.h / 2 + fxd.y, fxd.w, fxd.h); return; }
+      if (s.rot) target.rotate(s.rot * Math.PI / 180);
       if (c.crop && c.crop.some((v) => v > 0)) {
         // 切り抜き: 残った所は元の位置のまま
         const [l, t, r, b] = cropFor(c.crop, s.rot || 0);
@@ -678,6 +736,33 @@ const Engine = (() => {
         target.drawImage(img, -dw / 2, -dh / 2, dw, dh);
       }
     } catch { /* 絵がまだ無い */ } finally { target.restore(); }
+  }
+
+  /**
+   * エフェクトを掛けた絵 {img, x, y, w, h}（x〜h は絵の左上からの作品の画素）。exe と同じく、見えている向き・切り抜いた後の絵を、
+   * 置く大きさにしてから掛ける（粒・走査線の細かさが出力の画素で決まる）。
+   */
+  let fxPrep = null;
+  function applyFx(c, img, iw, ih, rot, pl, k, n) {
+    const [l, t, r, b] = (c.crop || [0, 0, 0, 0]).map((v) => clamp(Number(v) || 0, 0, 0.49));
+    const w = pl.w * (1 - l - r), h = pl.h * (1 - t - b);
+    // とても大きく拡大している時は 4096 画素・約 1200 万画素までで掛ける（iPad の上限）
+    const q = Math.min(1, 4096 / Math.max(w * k, h * k), Math.sqrt(12e6 / (w * k * h * k)));
+    const kk = k * q, W = Math.round(w * kk), H = Math.round(h * kk);
+    if (W < 8 || H < 8) return null;
+    if (!fxPrep) fxPrep = document.createElement('canvas');
+    if (fxPrep.width !== W || fxPrep.height !== H) { fxPrep.width = W; fxPrep.height = H; }
+    const g2 = fxPrep.getContext('2d');
+    g2.setTransform(1, 0, 0, 1, 0, 0);
+    g2.clearRect(0, 0, W, H);
+    g2.setTransform(W / w, 0, 0, H / h, 0, 0);
+    g2.translate(pl.w / 2 - pl.w * l, pl.h / 2 - pl.h * t);
+    if (rot) g2.rotate(rot * Math.PI / 180);
+    const side = rot === 90 || rot === 270, dw = side ? pl.h : pl.w, dh = side ? pl.w : pl.h;
+    g2.imageSmoothingQuality = 'high';
+    g2.drawImage(img, 0, 0, iw, ih, -dw / 2, -dh / 2, dw, dh);
+    const out = Effects.apply(fxPrep, W, H, c.fx, Math.min(p.width, p.height) / 1080 * kk, n, F());
+    return out ? { img: out, x: pl.w * l, y: pl.h * t, w, h } : null;
   }
 
   // トランジション用の作業 canvas（出力と同じ大きさ、2 枚）
@@ -738,7 +823,7 @@ const Engine = (() => {
   }
 
   function draw() {
-    if (!g || !p) return;
+    if (!g || !p || swapped) return;
     const k = canvas.width / p.width;
     drawFrame(g, k, frame);
     if (overlayFn) { g.save(); overlayFn(g, k); g.restore(); }
@@ -777,7 +862,7 @@ const Engine = (() => {
   }
 
   return {
-    attach, setProject, setOverlay, on, play, pause, stop, toggle, seek, refresh, resize, requestDraw, position, isPlaying,
+    attach, setProject, withProject, setOverlay, on, play, pause, stop, toggle, seek, refresh, resize, requestDraw, position, isPlaying,
     preloadAudio, clipAtPoint, clipBox, visibleClips, trackStates, fadeFactor, placement, drawFrame, debugVideos, renderMix, audioEntries,
     meters, measureMix, mixVoice, liveMix,
   };

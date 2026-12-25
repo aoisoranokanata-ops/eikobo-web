@@ -429,6 +429,18 @@ const App = (() => {
 
   async function importFiles(files) {
     Store.persist();
+    // AI で作った動画の隣の .json（夢工房・幻工房の控え）は、同じ名前の素材に条件として付ける
+    const gens = new Map();
+    for (const f of files.filter((x) => /\.json$/i.test(x.name))) {
+      try { const g = GenMeta.normalize(JSON.parse(await f.text())); if (g) gens.set(GenMeta.stem(f.name), g); } catch { /* 別の .json */ }
+    }
+    files = files.filter((x) => !/\.json$/i.test(x.name));
+    if (!files.length) {
+      const hit = Object.values(P.media).filter((m) => gens.has(GenMeta.stem(m.name)));
+      if (hit.length) edit('生成の条件', () => { for (const m of hit) m.gen = gens.get(GenMeta.stem(m.name)); });
+      toast(hit.length ? `${hit.length} 個の素材に生成の条件を付けました` : '同じ名前の素材がありません（生成の条件の .json）', 3500);
+      return;
+    }
     const pb = progressBox('素材を読み込んでいます');
     const added = [];
     const errors = [];
@@ -450,7 +462,11 @@ const App = (() => {
       const wasEmpty = Object.keys(P.clips).length === 0;
       let placed = [];
       edit('素材の読み込み', () => {
-        for (const r of added) P.media[r.id] = Media.projectInfo(r);
+        for (const r of added) {
+          P.media[r.id] = Media.projectInfo(r);
+          const g = gens.get(GenMeta.stem(r.name));
+          if (g) P.media[r.id].gen = g;
+        }
         if (!P.configured && wasEmpty) {
           const v = added.find((r) => r.kind === 'video');
           if (v) configureFrom(v);
@@ -711,21 +727,24 @@ const App = (() => {
     const d = { ...AudioFx.DUCK_DEFAULT, ...(P.ducking || {}) };
     const tsel = (cur, def) => h('select', null, ...auds.map((t) => h('option', { value: t.id, selected: (cur && cur.length ? cur[0] : def) === t.id }, t.name)));
     const on = h('input', { type: 'checkbox', checked: !!d.on });
-    const voice = tsel(d.voice, auds[0].id), music = tsel(d.music, auds[auds.length - 1].id);
+    const voice = tsel(d.voice, auds[0].id);
+    const low = new Set(d.music && d.music.length ? d.music : [auds[auds.length - 1].id]);
+    const music = auds.map((t) => h('input', { type: 'checkbox', value: t.id, checked: low.has(t.id) }));
     const num = (v, min, max, step) => h('input', { type: 'number', min, max, step, value: v, inputmode: 'decimal' });
     const amount = num(d.amount, 0.5, 60, 0.5), threshold = num(d.threshold, -80, -5, 1), release = num(d.release, 0.05, 5, 0.05);
     const body = h('div', { class: 'form two' },
-      h('label', { class: 'inline wide' }, on, '声が入っている間、音楽を自動で下げる'),
-      h('label', null, '声のトラック', voice), h('label', null, '音楽のトラック', music),
+      h('label', { class: 'inline wide' }, on, '声が入っている間、音楽や効果音を自動で下げる'),
+      h('label', null, '声のトラック', voice), h('div', { class: 'wide duck-list' }, h('span', null, '下げるトラック（音楽・効果音）'), ...auds.map((t, i) => h('label', { class: 'inline' }, music[i], t.name))),
       h('label', null, '下げる量（dB）', amount), h('label', null, '声と見なす大きさ（dBFS）', threshold),
       h('label', null, '戻る速さ（秒）', release),
       h('p', { class: 'hint wide' }, '声の大きさで決まった計算をするので、どこから再生しても書き出しても同じ音になります。'));
     const ok = await showDialog({ title: 'BGM の自動ダッキング', body, buttons: [{ label: 'やめる', value: false }, { label: '決める', value: true, primary: true }] });
     if (!ok) return;
-    if (voice.value === music.value && on.checked) { toast('声と音楽に同じトラックは選べません'); return; }
+    const picked = music.filter((x) => x.checked && x.value !== voice.value).map((x) => x.value);
+    if (!picked.length && on.checked) { toast('下げるトラックを、声とは別に 1 つ以上選んでください'); return; }
     edit('BGM の自動ダッキング', () => {
       P.ducking = {
-        ...d, on: on.checked, voice: [voice.value], music: [music.value],
+        ...d, on: on.checked, voice: [voice.value], music: picked.length ? picked : [...low],
         amount: clamp(Number(amount.value) || 12, 0.5, 60), threshold: clamp(Number(threshold.value) || -40, -80, -5), release: clamp(Number(release.value) || 0.4, 0.05, 5),
       };
     });
@@ -1024,11 +1043,18 @@ const App = (() => {
       begin, live, end, edit, settings: settingsDialog, preview: previewClip, subtitleStyle: subtitleStyleDialog,
       playhead: () => Engine.position(), seek: (f) => { Engine.pause(); seek(f); }, importLut, normalize: normalizeSelected, prepareFx,
       pause: () => Engine.pause(), changed: () => Engine.refresh(),
+      segments: () => Segments.open(P, Timeline.selected()),
+      saveFrame: (c, at) => {
+        const f = Math.floor(Engine.position());
+        if (at === 'here' && !(f >= c.start && f < Proj.end(c))) { toast('再生位置をこのクリップの中に合わせてください'); return; }
+        Engine.pause();
+        Segments.saveFrame(P, c, Proj.srcAt(P, c, at === 'here' ? f : Proj.end(c) - 1)).catch((e) => toast(e.message, 4000));
+      },
     });
     Grade.onLoaded = () => { Engine.refresh(); Inspector.refresh(); };
     Stabilize.onLoaded = () => { Engine.refresh(); Inspector.refresh(); };
     // カタログは先に読んでおく（テロップの描き方・モーションに要る）
-    Promise.all([Telop.load(), Motion.load()]).then(() => { if (P) { Engine.refresh(); Inspector.refresh(); } }).catch((e) => console.warn('カタログを読めません', e));
+    Promise.all([Telop.load(), Motion.load(), Effects.load()]).then(() => { if (P) { Engine.refresh(); Inspector.refresh(); } }).catch((e) => console.warn('カタログを読めません', e));
     Engine.on('tick', (fr) => {
       updateTc(fr);
       if (Engine.isPlaying()) Timeline.follow(fr);
@@ -1065,6 +1091,8 @@ const App = (() => {
     on('#btnText', addText);
     on('#btnSubs', subtitleMenu);
     on('#btnFill', addFill);
+    on('#btnSe', () => { if (P) Sounds.open(P); });
+    on('#btnSeg', () => { if (P) Segments.open(P, Timeline.selected()); });
     on('#btnMixer', () => Mixer.toggle());
     on('#btnRec', toggleRecord);
     Mixer.init($('#mixer'), { begin, end, edit, duck: duckDialog });
@@ -1096,7 +1124,7 @@ const App = (() => {
     showHome().then(() => GDrive.resume());
   }
 
-  return { init, edit, importFiles, importProject, linkFiles, get project() { return P; }, save, undo, redo, split, place, seek, openProject, showHome };
+  return { init, edit, nearestFps, duck: duckDialog, refreshBin: renderBin, importFiles, importProject, linkFiles, get project() { return P; }, save, undo, redo, split, place, seek, openProject, showHome };
 })();
 
 document.addEventListener('DOMContentLoaded', App.init);

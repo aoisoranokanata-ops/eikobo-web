@@ -9,7 +9,7 @@
    ------------------------------------------------------------ */
 const Ekp = (() => {
   const FORMAT = 3;
-  const MEDIA_FIELDS = ['id', 'path', 'name', 'kind', 'duration', 'fps', 'width', 'height', 'has_video', 'has_audio', 'audio_rate', 'audio_channels', 'rotation', 'rel_path'];
+  const MEDIA_FIELDS = ['id', 'path', 'name', 'kind', 'duration', 'fps', 'width', 'height', 'has_video', 'has_audio', 'audio_rate', 'audio_channels', 'rotation', 'rel_path', 'gen'];
   const TRACK_FIELDS = ['id', 'kind', 'name', 'muted', 'locked', 'volume_db', 'solo', 'pan'];
   const CLIP_FIELDS = ['id', 'track', 'start', 'duration'].concat(Object.keys(Proj.CLIP_DEFAULTS));
   const MARKER_FIELDS = ['frame', 'name', 'color', 'end', 'kind'];
@@ -172,7 +172,7 @@ const Ekp = (() => {
       step(`${i + 1} / ${ids.length}　${m.name}`, i / ids.length);
       const f = await Zip.file(file, e);
       const rec = await Media.importFile(f, (t, r) => step(t ? `${i + 1} / ${ids.length}　${m.name}：${t}` : null, r !== null && r !== undefined ? (i + r) / ids.length : null), { id: m.id });
-      p.media[m.id] = { ...Media.projectInfo(rec), name: m.name };
+      p.media[m.id] = { ...Media.projectInfo(rec), name: m.name, ...(m.gen ? { gen: m.gen } : {}) };
       found.push(m.name);
     }
     return { project: p, found, missing };

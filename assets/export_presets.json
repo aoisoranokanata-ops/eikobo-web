@@ -1,0 +1,63 @@
+[
+ {
+  "id": "shorts",
+  "name": "YouTube ショート（9:16・3 分まで）",
+  "width": 1080,
+  "height": 1920,
+  "max_seconds": 180,
+  "loudness": -14
+ },
+ {
+  "id": "reels",
+  "name": "Instagram リール（9:16・3 分まで）",
+  "width": 1080,
+  "height": 1920,
+  "max_seconds": 180,
+  "loudness": -14
+ },
+ {
+  "id": "tiktok",
+  "name": "TikTok（9:16・10 分まで）",
+  "width": 1080,
+  "height": 1920,
+  "max_seconds": 600,
+  "loudness": -14
+ },
+ {
+  "id": "x",
+  "name": "X（16:9・2 分 20 秒まで）",
+  "width": 1920,
+  "height": 1080,
+  "max_seconds": 140,
+  "loudness": -14
+ },
+ {
+  "id": "feed45",
+  "name": "Instagram フィード（4:5・3 分まで）",
+  "width": 1080,
+  "height": 1350,
+  "max_seconds": 180,
+  "loudness": -14
+ },
+ {
+  "id": "square",
+  "name": "正方形（1:1）",
+  "width": 1080,
+  "height": 1080,
+  "loudness": -14
+ },
+ {
+  "id": "youtube",
+  "name": "YouTube（16:9・1080p）",
+  "width": 1920,
+  "height": 1080,
+  "loudness": -14
+ },
+ {
+  "id": "youtube4k",
+  "name": "YouTube（16:9・4K）",
+  "width": 3840,
+  "height": 2160,
+  "loudness": -14
+ }
+]

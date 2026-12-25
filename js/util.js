@@ -2,7 +2,7 @@
    映工房 Web — 共通の小物
    ファイルを直したら、APP_VERSION と sw.js の VERSION を必ず両方上げること。
    ------------------------------------------------------------ */
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -132,6 +132,22 @@ function progressBox(title, onCancel, note) {
     },
     close() { back.remove(); },
   };
+}
+
+/** 作ったファイルを渡す画面（共有・ダウンロード・Google Drive）。kind = 'img' / 'video' で中身も見せる。共有は押した操作の中でしか呼べない */
+async function offerFile(file, note, kind) {
+  const url = URL.createObjectURL(file);
+  const body = h('div', null, h('p', { class: 'modal-text' }, `${file.name}（${fmtBytes(file.size)}）`), note ? h('p', { class: 'hint' }, note) : null,
+    kind === 'img' ? h('img', { src: url, class: 'export-preview', alt: '' }) : kind === 'video' ? h('video', { src: url, controls: true, playsinline: true, class: 'export-preview' }) : null);
+  const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+  let drive = null;
+  const buttons = [
+    canShare ? { label: '共有・保存', primary: true, value: () => { navigator.share({ files: [file] }).catch(() => {}); return 'keep'; } } : null,
+    { label: 'ダウンロード', primary: !canShare, value: () => { const a = h('a', { href: url, download: file.name }); document.body.append(a); a.click(); a.remove(); return 'keep'; } },
+    GDrive.configured() ? { label: '☁️ Google Drive に保存', value: () => { drive = GDrive.go({ kind: 'upload', blob: file, name: file.name }); return 'keep'; } } : null,
+    { label: '閉じる', value: null }].filter(Boolean);
+  while (await showDialog({ title: '保存する', body, buttons, wide: true }) === 'keep') { if (drive) { await drive; drive = null; } }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform) || (navigator.userAgent.includes('Mac') && 'ontouchend' in document);

@@ -28,6 +28,12 @@
 | js/aienhance.js | AI 高画質化（Real-ESRGAN の小さい版を onnxruntime-web の WebGPU で、4 倍） |
 | js/mux.js | MP4 / MOV を組み立てる（moov を前に。H.264＋AAC、AAC が無ければ MOV＋16bit PCM） |
 | js/exporter.js | 書き出しの画面と本体（音声は OfflineAudioContext → AudioEncoder、映像は 1 コマずつ → VideoEncoder） |
+| js/effects.js | エフェクト 19 種（assets/effects/effects.json = exe の定義）を WebGL2 で。見た目は exe と同じ、乱数の粒は別物 |
+| js/segments.js | つなぎ目を調べる（頭と尻の崩れ・続きに向く所・色合わせ）、コマ・末尾の保存。exe の extend.py / matchcolor.py の移植 |
+| js/genmeta.js | 隣の .json から生成の条件（プロンプト・シードなど）を読む |
+| js/sounds.js | 効果音ライブラリ（assets/se の 22 種＋自分の音は IndexedDB の sounds と OPFS の se_…） |
+| js/sns.js | SNS の大きさ・長さ・音量（assets/export_presets.json）と画面の形の変更（reframe）。exe の sns.py の移植 |
+| js/faces.js | 遠くの小さい顔の復元（YuNet で探し、2 種類の AI を半分ずつ、ぼかした覆いで戻す） |
 | js/batch.js | まとめて書き出し（登録は localStorage の eikobo-web:batch、作品を 1 本ずつ開いて Exporter.run） |
 | js/stream-worker.js | 書き出しの中身を OPFS（eikobo-web/export/）へ流す Worker |
 | js/telop.js | テロップのスタイル・カタログ（assets/telop_styles を展開して 100 種）、字幕の既定、話者の吹き出しの既定、書体の置き換え |
@@ -207,6 +213,18 @@
 - 結果の画面: まとめて共有・保存（navigator.share の files）、1 本ずつ共有・ダウンロード、Google Drive にまとめて保存（設定済みの時。
   1 本目の GDrive.go でサインイン → 残りは続けて）。書き出しの画面の「まとめて書き出しに登録」は前回の設定（eikobo-web:export）も同時に覚える。
 
+### 生成動画のつなぎ・エフェクト・効果音・SNS・小さい顔（v1.5.0、2026-12-25。exe v1.7.0 と同じ機能）
+- 速度の変化は `c.speed_end`。素材の時刻は必ず `Proj.srcOff / srcAt / srcOut` で出す（`src_in + d * speed` と書かない）。
+- .ekp の新しい項目: clip の `speed_end`・`fx`、`grade.match`、media の `gen`。項目を足す時は ekp.js の *_FIELDS にも足す（無いと保存で消える）。
+- 書き出し用に形・音量を変える時は、作品の写しを作って `Engine.withProject(写し, fn)`（その間は画面の描画を止める）。作品は変えない。
+- LUFS をそろえるのは、一度混ぜて測り master_db で差を埋めて混ぜ直す（10 秒の試験で −14.00 LUFS）。
+- 小さい顔: YuNet は wasm で 1 回 0.23 秒（PC、4 コマおき）。人混み（顔 10 個前後）で 1 コマ +0.85 秒。時間は `eikobo-web:face-speed` に覚えて見積もる。
+- **VideoDecoder を作り直すと前のデコーダの flush が AbortError で返る** → 今のデコーダのものだけ見る（decode.js）。
+- iPad から夢工房の延長は直接できない → コマ（PNG）・末尾の数コマ（MP4）を書き出して渡す。
+- 突き合わせ: `python -X utf8 tools/clips_expect.py > tools/fixtures/clips_expect.json && node tools/test_clips.cjs`（速度の変化・つなぎ目・色合わせ・
+  SNS の形、55 件）、`node tools/test_effects.cjs`、exe で開く `tools/roundtrip_exe.py`。効果音は `tools/make_se.py` で exe から作る。
+- 検証で requestAnimationFrame を setTimeout に替える時は cancelAnimationFrame も clearTimeout に替える（替えないと再生の輪が残る）。
+
 ## 確かめ方
 - 開発サーバー: `.claude/launch.json` の `eikobo-web`（`python eikobo-web/tools/devserver.py 8678`）。no-store、`PUT /tools/fixtures/<名前>` で
   ブラウザから PNG などを書き出せる（画面が撮れない時はこれで canvas を見る）。
@@ -244,6 +262,8 @@
    ユーザーの使い方（2026-11-03）: iPad では AI で作った 5〜10 秒の動画・その他の動画の簡単なカット編集と、短い尺の 480p からの AI 高画質化が実用的。
 10. **まとめて書き出し・ファイル名（v1.4.0、2026-12-01）**: 書き出しボタンを分割の横にも、ファイル名に元の名前＋変えた内容、
    作品・動画のまとめて書き出し（AI 高画質化をたくさんの動画に）。
+11. **生成動画のつなぎ・エフェクト・効果音・SNS・小さい顔（v1.5.0、2026-12-25）**: exe v1.6〜1.7 のうち iPad で動くもの。
+   ローカル AI（夢工房・響工房など）の直接操作は PC の中のアプリが要るので入れていない。iPad 実機は未確認。
 
 ## 既知の割り切り（フェーズ1）
 - 音声は作品を開いている間メモリに置く（10 分のステレオで約 230MB）。とても長い素材は重い。エフェクトを掛けたクリップは

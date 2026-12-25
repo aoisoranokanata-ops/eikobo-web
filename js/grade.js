@@ -4,6 +4,7 @@
    順番: トーン（露光量・コントラスト・ガンマ・シャドウ・ハイライト。256 段の表）→ 彩度（HSV の S）
          → ホワイトバランス（色温度・色かぶり）→ 3D LUT（.cube、強さで混ぜる）
    clip.grade = {exposure, contrast, gamma, shadows, highlights, saturation, temperature, tint, lut, lut_mix}
+   match: つなぎ目の色合わせの曲線（R・G・B 各 17 点）。つまみとは別に、いちばん先に掛かる。
    lut: "builtin:teal_orange"（組み込み）/ "user:<ID>"（読み込んだ .cube、IndexedDB の luts）。
    apply(source, w, h, grade) は補正した絵の canvas を返す（共有の 1 枚。すぐ drawImage すること）。
    ------------------------------------------------------------ */
@@ -37,7 +38,16 @@ const Grade = (() => {
       if (k === 'lut_mix') continue;
       if (Math.abs(Number(g[k] ?? d) - d) > 1e-6) return false;
     }
-    return !g.lut;
+    return !g.lut && !g.match;
+  }
+
+  /** つなぎ目の色合わせの曲線（R・G・B ごとに 0〜255 を 16 等分した 17 点）→ 256 段の表 3 本（exe の match_table） */
+  function matchTables(m) {
+    if (!m) return null;
+    return m.map((c) => Uint8Array.from({ length: 256 }, (_, i) => {
+      const x = i / 255 * 16, j = Math.min(15, Math.floor(x));
+      return Math.min(255, Math.max(0, Math.floor(c[j] + (c[j + 1] - c[j]) * (x - j) + 0.5)));
+    }));
   }
 
   /** トーンの 256 段の表（exe の _tone_table と同じ式） */
@@ -182,7 +192,7 @@ void main() {
   vec3 v = c.rgb;
   if (useTone) {
     vec3 q = floor(v * 255.0 + 0.5);
-    v = vec3(texture(tone, vec2((q.r + 0.5) / 256.0, 0.5)).r, texture(tone, vec2((q.g + 0.5) / 256.0, 0.5)).r, texture(tone, vec2((q.b + 0.5) / 256.0, 0.5)).r);
+    v = vec3(texture(tone, vec2((q.r + 0.5) / 256.0, 0.5)).r, texture(tone, vec2((q.g + 0.5) / 256.0, 0.5)).g, texture(tone, vec2((q.b + 0.5) / 256.0, 0.5)).b);
   }
   if (abs(sat - 1.0) > 1e-6) { vec3 h = rgb2hsv(v); h.y = clamp(h.y * sat, 0.0, 1.0); v = hsv2rgb(h); }
   v = clamp(v * wb, 0.0, 1.0);
@@ -274,15 +284,17 @@ void main() {
     gl.viewport(0, 0, w, h);
     upload(source, sw, sh);
     const tone = toneTable(g);
+    // 色合わせ（match）はほかの補正より先に掛かる: 表どうしをつないで 1 枚に
+    const mt = matchTables(g.match), table = new Uint8Array(256 * 4);
     let identityTone = true;
-    for (let i = 0; i < 256; i++) if (tone[i] !== i) { identityTone = false; break; }
+    for (let i = 0; i < 256; i++) for (let c = 0; c < 3; c++) { const v = tone[mt ? mt[c][i] : i]; table[i * 4 + c] = v; if (v !== i) identityTone = false; }
     if (!identityTone) {
-      const key = tone.join(',');
+      const key = table.join(',');
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, texTone);
       if (key !== lastTone) {
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 1, 0, gl.RED, gl.UNSIGNED_BYTE, tone);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, table);
         lastTone = key;
       }
     }
@@ -309,7 +321,7 @@ void main() {
   }
 
   return {
-    PARAMS, LOOKS, BUILTIN, isIdentity, toneTable, wbFactors, parseCube, builtin, cube, importCube, userLuts, apply, lutName,
+    PARAMS, LOOKS, BUILTIN, isIdentity, toneTable, matchTables, wbFactors, parseCube, builtin, cube, importCube, userLuts, apply, lutName,
     set onLoaded(fn) { onLoaded = fn; }, error: (ref) => { const c = cubes.get(ref); return c && c.error ? c.error : ''; },
   };
 })();

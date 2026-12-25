@@ -1,0 +1,366 @@
+[
+ {
+  "id": "film_grain",
+  "name": "フィルムグレイン",
+  "category": "質感",
+  "note": "粒子のざらつき。AI 動画ののっぺりした感じを和らげる",
+  "params": [
+   {
+    "key": "amount",
+    "label": "粒の強さ",
+    "default": 14,
+    "min": 0,
+    "max": 60,
+    "step": 1
+   }
+  ],
+  "chain": "noise=alls={amount}:allf=t:all_seed={int(rand(9)*99999)}"
+ },
+ {
+  "id": "old_film",
+  "name": "古いフィルム",
+  "category": "質感",
+  "note": "セピア・粒・周辺の暗さ・明るさの揺れ",
+  "params": [
+   {
+    "key": "amount",
+    "label": "傷み",
+    "default": 50,
+    "min": 0,
+    "max": 100,
+    "step": 5
+   }
+  ],
+  "chain": "hue=s=0,colorbalance=rm=0.18:gm=0.05:bm=-0.18,exposure=exposure={(rand(1)-0.5)*amount/160},format=rgb24,noise=alls={8+amount*0.3}:allf=t:all_seed={int(rand(9)*99999)},vignette=angle=0.75:dither=0"
+ },
+ {
+  "id": "vhs",
+  "name": "VHS テープ",
+  "category": "質感",
+  "note": "色にじみ・横の流れ・走査線",
+  "params": [
+   {
+    "key": "amount",
+    "label": "強さ",
+    "default": 50,
+    "min": 0,
+    "max": 100,
+    "step": 5
+   }
+  ],
+  "chain": "chromashift=cbh={round(amount*0.1*k)}:crh={round(-amount*0.08*k)},gblur=sigma={max(0.1,amount*0.02*k)}:sigmaV=0.1,noise=alls={amount*0.22}:allf=t:all_seed={int(rand(9)*99999)},hue=s=1.15,drawgrid=x=0:y=0:w=0:h={max(2,round(4*k))}:t={max(1,round(1.4*k))}:c=black@{amount*0.0035}"
+ },
+ {
+  "id": "scanlines",
+  "name": "走査線",
+  "category": "質感",
+  "params": [
+   {
+    "key": "gap",
+    "label": "間隔",
+    "default": 4,
+    "min": 2,
+    "max": 20,
+    "step": 1
+   },
+   {
+    "key": "amount",
+    "label": "濃さ",
+    "default": 35,
+    "min": 0,
+    "max": 100,
+    "step": 5
+   }
+  ],
+  "chain": "drawgrid=x=0:y=0:w=0:h={max(2,round(gap*k))}:t={max(1,round(gap*k*0.4))}:c=black@{amount/100}"
+ },
+ {
+  "id": "glitch",
+  "name": "グリッチ",
+  "category": "デジタル",
+  "note": "赤・緑・青のずれが数コマごとに飛ぶ",
+  "params": [
+   {
+    "key": "amount",
+    "label": "強さ",
+    "default": 50,
+    "min": 0,
+    "max": 100,
+    "step": 5
+   },
+   {
+    "key": "every",
+    "label": "切り替わり（コマ）",
+    "default": 3,
+    "min": 1,
+    "max": 30,
+    "step": 1
+   }
+  ],
+  "chain": "rgbashift=rh={round((hold(every,1)-0.5)*amount*1.1*k)}:rv={round((hold(every,2)-0.5)*amount*0.16*k)}:bh={round((hold(every,3)-0.5)*amount*1.1*k)}:gh={round((hold(every,4)-0.5)*amount*0.4*k)}:edge=wrap,noise=c0s={hold(every,5)*amount*0.4}:c0f=t:c0_seed={int(rand(9)*99999)}"
+ },
+ {
+  "id": "chroma",
+  "name": "色収差",
+  "category": "デジタル",
+  "note": "輪郭の赤と青をずらす",
+  "params": [
+   {
+    "key": "amount",
+    "label": "ずれ",
+    "default": 6,
+    "min": 0,
+    "max": 60,
+    "step": 1
+   }
+  ],
+  "chain": "rgbashift=rh={round(amount*k)}:bh={round(-amount*k)}:edge=smear"
+ },
+ {
+  "id": "shake_flash",
+  "name": "明滅",
+  "category": "デジタル",
+  "note": "数コマごとに明るさが変わる（強い光の点滅は控えめに）",
+  "params": [
+   {
+    "key": "amount",
+    "label": "強さ",
+    "default": 25,
+    "min": 0,
+    "max": 60,
+    "step": 5
+   },
+   {
+    "key": "every",
+    "label": "切り替わり（コマ）",
+    "default": 4,
+    "min": 3,
+    "max": 30,
+    "step": 1
+   }
+  ],
+  "chain": "exposure=exposure={(hold(every,1)-0.35)*amount/50}"
+ },
+ {
+  "id": "pixel",
+  "name": "ドット絵",
+  "category": "デジタル",
+  "params": [
+   {
+    "key": "size",
+    "label": "ドットの大きさ",
+    "default": 12,
+    "min": 2,
+    "max": 80,
+    "step": 1
+   },
+   {
+    "key": "levels",
+    "label": "色の段数",
+    "default": 8,
+    "min": 2,
+    "max": 32,
+    "step": 1
+   }
+  ],
+  "chain": "pixelize=w={max(2,round(size*k))}:h={max(2,round(size*k))}:mode=avg,lutrgb=r=round(val/{255/(levels-1)})*{255/(levels-1)}:g=round(val/{255/(levels-1)})*{255/(levels-1)}:b=round(val/{255/(levels-1)})*{255/(levels-1)}"
+ },
+ {
+  "id": "mosaic",
+  "name": "モザイク",
+  "category": "隠す",
+  "note": "範囲を決めて隠す（動く物は、分割して範囲を変えるか広めに）",
+  "params": [
+   {
+    "key": "size",
+    "label": "大きさ",
+    "default": 28,
+    "min": 4,
+    "max": 200,
+    "step": 2
+   }
+  ],
+  "area": [
+   0.35,
+   0.35,
+   0.65,
+   0.65
+  ],
+  "chain": "pixelize=w={max(2,round(size*k))}:h={max(2,round(size*k))}:mode=avg"
+ },
+ {
+  "id": "blur_area",
+  "name": "ぼかし",
+  "category": "隠す",
+  "params": [
+   {
+    "key": "size",
+    "label": "ぼけ",
+    "default": 18,
+    "min": 1,
+    "max": 120,
+    "step": 1
+   }
+  ],
+  "chain": "gblur=sigma={max(0.1,size*k)}:steps=2"
+ },
+ {
+  "id": "anime_outline",
+  "name": "アニメ調の輪郭",
+  "category": "イラスト",
+  "note": "線を墨で描き足して輪郭をはっきり",
+  "params": [
+   {
+    "key": "detail",
+    "label": "線の細かさ",
+    "default": 60,
+    "min": 10,
+    "max": 100,
+    "step": 5
+   },
+   {
+    "key": "width",
+    "label": "線の太さ",
+    "default": 1,
+    "min": 0,
+    "max": 3,
+    "step": 1
+   }
+  ],
+  "blend": "multiply",
+  "mix": 0.8,
+  "chain": "gblur=sigma={max(0.1,1.1*k)},edgedetect=low={max(0.01,0.16-detail*0.0014)}:high={max(0.03,0.36-detail*0.003)}:mode=wires,format=gray,dilation=threshold0={255 if width*k>0.6 else 0},dilation=threshold0={255 if width*k>1.4 else 0},dilation=threshold0={255 if width*k>2.4 else 0},negate,gblur=sigma={max(0.1,0.6*k)}"
+ },
+ {
+  "id": "cel",
+  "name": "セル画風の塗り",
+  "category": "イラスト",
+  "note": "細かい質感をならして色の段数を減らす",
+  "params": [
+   {
+    "key": "levels",
+    "label": "色の段数",
+    "default": 9,
+    "min": 3,
+    "max": 24,
+    "step": 1
+   }
+  ],
+  "chain": "bilateral=sigmaS={max(1,5*k)}:sigmaR=0.12,lutrgb=r=round(val/{255/(levels-1)})*{255/(levels-1)}:g=round(val/{255/(levels-1)})*{255/(levels-1)}:b=round(val/{255/(levels-1)})*{255/(levels-1)},gblur=sigma={max(0.1,0.7*k)}"
+ },
+ {
+  "id": "neon",
+  "name": "ネオンの輪郭",
+  "category": "イラスト",
+  "note": "線だけが光る",
+  "params": [
+   {
+    "key": "detail",
+    "label": "線の細かさ",
+    "default": 50,
+    "min": 10,
+    "max": 100,
+    "step": 5
+   }
+  ],
+  "chain": "gblur=sigma={max(0.1,k)},edgedetect=low={max(0.01,0.16-detail*0.0014)}:high={max(0.03,0.36-detail*0.003)}:mode=colormix,hue=s=1.8"
+ },
+ {
+  "id": "sharpen",
+  "name": "シャープ",
+  "category": "レンズ",
+  "params": [
+   {
+    "key": "amount",
+    "label": "強さ",
+    "default": 60,
+    "min": 0,
+    "max": 150,
+    "step": 5
+   }
+  ],
+  "chain": "unsharp=lx=5:ly=5:la={amount/100}:ca=0"
+ },
+ {
+  "id": "soft_glow",
+  "name": "ソフトな光",
+  "category": "レンズ",
+  "note": "明るい所がふわっと光る",
+  "params": [
+   {
+    "key": "size",
+    "label": "広がり",
+    "default": 18,
+    "min": 2,
+    "max": 80,
+    "step": 1
+   }
+  ],
+  "blend": "screen",
+  "mix": 0.45,
+  "chain": "gblur=sigma={max(0.1,size*k)}:steps=2,colorlevels=rimin=0.25:gimin=0.25:bimin=0.25"
+ },
+ {
+  "id": "vignette",
+  "name": "周辺を暗く",
+  "category": "レンズ",
+  "params": [
+   {
+    "key": "amount",
+    "label": "強さ",
+    "default": 50,
+    "min": 0,
+    "max": 100,
+    "step": 5
+   }
+  ],
+  "chain": "vignette=angle={0.2+amount*0.008}:dither=0"
+ },
+ {
+  "id": "fisheye",
+  "name": "魚眼",
+  "category": "レンズ",
+  "params": [
+   {
+    "key": "amount",
+    "label": "ふくらみ",
+    "default": 35,
+    "min": 0,
+    "max": 100,
+    "step": 5
+   }
+  ],
+  "chain": "lenscorrection=k1={amount*0.005}:k2={amount*0.002}:i=bilinear"
+ },
+ {
+  "id": "mono_color",
+  "name": "1 色刷り",
+  "category": "色",
+  "params": [
+   {
+    "key": "hue",
+    "label": "色相",
+    "default": 210,
+    "min": 0,
+    "max": 360,
+    "step": 5
+   },
+   {
+    "key": "sat",
+    "label": "鮮やかさ",
+    "default": 45,
+    "min": 0,
+    "max": 100,
+    "step": 5
+   }
+  ],
+  "chain": "colorize=hue={hue}:saturation={sat/100}:lightness=0.5:mix=1"
+ },
+ {
+  "id": "negative",
+  "name": "ネガ反転",
+  "category": "色",
+  "params": [],
+  "chain": "negate"
+ }
+]

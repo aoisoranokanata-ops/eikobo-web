@@ -215,7 +215,7 @@ const Stabilize = (() => {
   /** 解析がクリップの範囲を覆っているか */
   function covers(res, c, fps) {
     if (!res) return false;
-    const a = Math.floor(c.src_in * res.fps), b = Math.ceil((c.src_in + c.duration / fps * c.speed) * res.fps);
+    const a = Math.floor(c.src_in * res.fps), b = Math.ceil((c.src_in + Proj.srcOff(c, c.duration, fps)) * res.fps);
     return a >= res.start && b <= res.start + res.n + 1;
   }
 

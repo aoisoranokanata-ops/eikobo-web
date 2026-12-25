@@ -39,9 +39,10 @@ const Decode = (() => {
 
     makeDecoder() {
       if (this.decoder && this.decoder.state !== 'closed') { try { this.decoder.close(); } catch { /* 済み */ } }
-      this.decoder = new VideoDecoder({
-        output: (f) => { this.queue.push(f); this.poke(); },
-        error: (e) => { this.error = e; this.poke(); },
+      // 作り直した後に、前のデコーダから遅れて来たコマ・「閉じた」のエラーは捨てる（最後まで読んだ後に戻ると起きる）
+      const me = this.decoder = new VideoDecoder({
+        output: (f) => { if (this.decoder !== me) { f.close(); return; } this.queue.push(f); this.poke(); },
+        error: (e) => { if (this.decoder === me) { this.error = e; this.poke(); } },
       });
       this.decoder.configure(this.config);
       this.flushing = null;
@@ -102,7 +103,8 @@ const Decode = (() => {
           // 残りを出してもらう。flush の終わりは待たずに、出てきたコマを受け取り続ける
           // （手元に返さないコマが溜まるとデコーダは次を出せず、flush が終わらないまま止まる）
           if (!this.flushing) {
-            this.flushing = this.decoder.flush().then(() => { this.flushed = true; this.poke(); }, (e) => { this.error = e; this.poke(); });
+            const me = this.decoder;
+            this.flushing = me.flush().then(() => { if (this.decoder === me) { this.flushed = true; this.poke(); } }, (e) => { if (this.decoder === me) { this.error = e; this.poke(); } });
           }
           if (!this.flushed) { await this.waitOutput(); continue; }
           return this.result();                   // 素材の最後のコマのまま

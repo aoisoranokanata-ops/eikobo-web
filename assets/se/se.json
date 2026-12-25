@@ -1,0 +1,233 @@
+{
+ "license": "映工房が計算で作った自作の音。動画に自由に使えます（表記も不要）",
+ "sounds": [
+  {
+   "id": "tap",
+   "name": "コツ（軽いタップ）",
+   "category": "UI",
+   "tags": [
+    "軽い"
+   ],
+   "seconds": 0.12,
+   "lufs": -17.0
+  },
+  {
+   "id": "click",
+   "name": "カチッ",
+   "category": "UI",
+   "tags": [
+    "軽い"
+   ],
+   "seconds": 0.1,
+   "lufs": -19.7
+  },
+  {
+   "id": "pop",
+   "name": "ポップ",
+   "category": "UI",
+   "tags": [
+    "軽い",
+    "ポップ"
+   ],
+   "seconds": 0.14,
+   "lufs": -16.9
+  },
+  {
+   "id": "bubble",
+   "name": "ぽこん",
+   "category": "UI",
+   "tags": [
+    "軽い",
+    "ポップ"
+   ],
+   "seconds": 0.3,
+   "lufs": -18.2
+  },
+  {
+   "id": "blip",
+   "name": "ピッ",
+   "category": "UI",
+   "tags": [
+    "軽い",
+    "デジタル"
+   ],
+   "seconds": 0.14,
+   "lufs": -15.1
+  },
+  {
+   "id": "correct",
+   "name": "ピンポン（正解）",
+   "category": "UI",
+   "tags": [
+    "軽い",
+    "明るい"
+   ],
+   "seconds": 1.05,
+   "lufs": -18.6
+  },
+  {
+   "id": "wrong",
+   "name": "ブブー（不正解）",
+   "category": "UI",
+   "tags": [
+    "強い"
+   ],
+   "seconds": 0.62,
+   "lufs": -15.4
+  },
+  {
+   "id": "whoosh",
+   "name": "ヒュッ（風切り）",
+   "category": "転換",
+   "tags": [
+    "転換"
+   ],
+   "seconds": 0.45,
+   "lufs": -16.1
+  },
+  {
+   "id": "whoosh_long",
+   "name": "ヒューン（長い風切り）",
+   "category": "転換",
+   "tags": [
+    "転換"
+   ],
+   "seconds": 1.0,
+   "lufs": -15.3
+  },
+  {
+   "id": "swipe",
+   "name": "シュッ（すばやい）",
+   "category": "転換",
+   "tags": [
+    "転換",
+    "軽い"
+   ],
+   "seconds": 0.22,
+   "lufs": -16.0
+  },
+  {
+   "id": "page",
+   "name": "ペラッ（紙をめくる）",
+   "category": "転換",
+   "tags": [
+    "転換",
+    "軽い"
+   ],
+   "seconds": 0.4,
+   "lufs": -17.5
+  },
+  {
+   "id": "tape_stop",
+   "name": "キュウン（テープが止まる）",
+   "category": "転換",
+   "tags": [
+    "転換",
+    "デジタル"
+   ],
+   "seconds": 0.7,
+   "lufs": -16.5
+  },
+  {
+   "id": "impact",
+   "name": "ドン（強い）",
+   "category": "強調",
+   "tags": [
+    "強い"
+   ],
+   "seconds": 1.15,
+   "lufs": -22.2
+  },
+  {
+   "id": "boom",
+   "name": "ドーン（重い・長い）",
+   "category": "強調",
+   "tags": [
+    "強い"
+   ],
+   "seconds": 2.3,
+   "lufs": -23.3
+  },
+  {
+   "id": "hit",
+   "name": "バン（はっきり）",
+   "category": "強調",
+   "tags": [
+    "強い"
+   ],
+   "seconds": 0.53,
+   "lufs": -20.3
+  },
+  {
+   "id": "sparkle",
+   "name": "キラーン",
+   "category": "強調",
+   "tags": [
+    "明るい"
+   ],
+   "seconds": 1.5,
+   "lufs": -14.7
+  },
+  {
+   "id": "bell",
+   "name": "チーン（鈴）",
+   "category": "強調",
+   "tags": [
+    "明るい"
+   ],
+   "seconds": 1.6,
+   "lufs": -18.8
+  },
+  {
+   "id": "rise",
+   "name": "ウィーン（盛り上がる）",
+   "category": "盛り上げ",
+   "tags": [
+    "盛り上げ"
+   ],
+   "seconds": 1.6,
+   "lufs": -16.8
+  },
+  {
+   "id": "drum_roll",
+   "name": "ドラムロール",
+   "category": "盛り上げ",
+   "tags": [
+    "盛り上げ"
+   ],
+   "seconds": 1.8,
+   "lufs": -22.5
+  },
+  {
+   "id": "glitch",
+   "name": "ジジッ（ノイズ）",
+   "category": "デジタル",
+   "tags": [
+    "デジタル",
+    "強い"
+   ],
+   "seconds": 0.4,
+   "lufs": -14.0
+  },
+  {
+   "id": "shutter",
+   "name": "カシャッ（シャッター）",
+   "category": "生活",
+   "tags": [
+    "軽い"
+   ],
+   "seconds": 0.25,
+   "lufs": -19.9
+  },
+  {
+   "id": "type",
+   "name": "カタカタ（タイプ）",
+   "category": "生活",
+   "tags": [
+    "軽い"
+   ],
+   "seconds": 0.62,
+   "lufs": -19.9
+  }
+ ]
+}

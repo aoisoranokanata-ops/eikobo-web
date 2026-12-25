@@ -25,12 +25,14 @@ try:
     print("tracks", [(t.name, t.kind) for t in p.tracks])
     print("clips", len(p.clips), "markers", [(m.frame, m.name) for m in p.markers])
     for m in p.media.values():
-        print("media", m.name, "found" if Path(m.path).exists() else "MISSING")
+        print("media", m.name, "found" if Path(m.path).exists() else "MISSING", m.gen or "")
     for c in p.clips.values():
         if c.grade and c.grade.get("lut"):
             print("lut", c.grade["lut"], "found" if Path(c.grade["lut"]).exists() or c.grade["lut"].startswith("builtin:") else "MISSING")
         if c.keys:
             print("keys", c.name or c.text, c.keys)
+        if c.fx or c.speed_end is not None or (c.grade or {}).get("match"):
+            print("v1.5", c.name, c.speed, c.speed_end, c.fx, bool((c.grade or {}).get("match")))
         if c.motion or c.trans_in or c.afx:
             print("extra", c.name or c.text, c.motion, c.trans_in, c.afx)
     print("ducking", p.ducking, "subtitle speakers", list((p.subtitle_style.get("speakers") or {}).keys()))

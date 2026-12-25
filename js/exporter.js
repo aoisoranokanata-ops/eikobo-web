@@ -53,13 +53,15 @@ const Exporter = (() => {
     }
     const parts = [base];
     if (o.a > 0 || o.b < total) parts.push('範囲');
-    if (o.width !== even(P.width) || o.height !== even(P.height)) parts.push(`${Math.min(o.width, o.height)}p`);
-    if (o.ai && aiTargets(P, o.a, o.b, o.width, o.ai.all).ids.size) parts.push(AI_NAME[o.ai.kind] || 'AI');
+    if (Sns.reshapes(P, o.width, o.height)) parts.push(Sns.shapeName(o.width, o.height));
+    else if (o.width !== even(P.width) || o.height !== even(P.height)) parts.push(`${Math.min(o.width, o.height)}p`);
+    if (o.ai && aiTargets(P, o.a, o.b, o.width, o.ai.all).ids.size) parts.push((AI_NAME[o.ai.kind] || 'AI') + (o.ai.faces ? '顔' : ''));
     const clips = Object.values(P.clips).filter((c) => c.enabled && c.start < o.b && Proj.end(c) > o.a);
     if (clips.some((c) => c.media && c.stab && c.stab.on)) parts.push('手ぶれ補正');
     if (clips.some((c) => c.grade && !Grade.isIdentity(c.grade))) parts.push('色補正');
     if (clips.some((c) => c.afx && c.afx.denoise)) parts.push('ノイズ除去');
     if (o.subtitles === false && Proj.subtitleClips(P).length) parts.push('字幕なし');
+    if (o.loudness !== null && o.loudness !== undefined) parts.push(`${o.loudness}LUFS`);
     return safeName(parts.filter(Boolean).join('_'));
   }
 
@@ -79,7 +81,7 @@ const Exporter = (() => {
       if (!all) {
         // 出力で元より大きく映るものだけ（拡大されるもの）
         const side = m.rotation === 90 || m.rotation === 270;
-        const pl = Engine.placement(c, side ? m.height : m.width, side ? m.width : m.height);
+        const pl = Engine.placement(c, side ? m.height : m.width, side ? m.width : m.height, c, P);
         if (pl.w * k <= (side ? m.height : m.width) * 1.05) continue;
       }
       ids.add(c.id);
@@ -95,6 +97,9 @@ const Exporter = (() => {
   // AI 以外（描く・I420・H.264・音声）にかかる秒を、出力 1 画素 1 コマあたりで覚える（書き出しのたびに直す）
   const SPEED_KEY = 'eikobo-web:export-speed';
   const BASE_GUESS = 9e-9;          // 測る前の目安: PC の Chrome で 1080p が実時間の約 2 倍
+  // 小さい顔を探して直す時間（1 コマの秒。顔の数で変わるので、最近の書き出しの実測でならす）
+  const FACE_KEY = 'eikobo-web:face-speed';
+  const faceSec = () => Number(localStorage.getItem(FACE_KEY)) || 0.3;
   const loadLs = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch { return {}; } };
   const saveLs = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 覚えられなくても使える */ } };
   function learnBase(sec, px) {
@@ -110,7 +115,7 @@ const Exporter = (() => {
     let aiSec = 0;
     if (ai) {
       const t = aiTargets(P, a, b, w, ai.all);
-      if (t.frames) aiSec = AiEnhance.estimate(t.pixels, ai.kind);
+      if (t.frames) aiSec = AiEnhance.estimate(t.pixels, ai.kind) + (ai.faces ? t.frames * faceSec() : 0);
     }
     return { total: base + aiSec, ai: aiSec, measured: sp.perPx > 0 && (!aiSec || AiEnhance.measured()) };
   }
@@ -179,14 +184,26 @@ const Exporter = (() => {
     const shortOf = (v) => Math.min(...outSize(P, v));
     const prefSize = (sizes.find(([v]) => pref.short && shortOf(v) === pref.short) || sizes[0])[0];
     const size = h('select', null, ...sizes.map(([v, t]) => h('option', { value: v, selected: v === prefSize }, t)));
+    // SNS に合わせる
+    await Sns.load().catch(() => {});
+    const sns = h('select', null, h('option', { value: '' }, '使わない'), ...Sns.list.map((x) => h('option', { value: x.id, selected: x.id === pref.sns }, x.name)));
+    const snsMode = h('select', null, ...Object.entries(Sns.MODES).map(([v, t]) => h('option', { value: v, selected: v === (pref.snsMode || 'fill') }, t)));
+    const snsShift = h('input', { type: 'range', min: -100, max: 100, step: 1, value: 0 });
+    const snsNote = h('p', { class: 'hint' });
+    const snsLook = h('button', { type: 'button', class: 'block' }, '今のコマで形を見る');
+    const shiftRow = h('label', null, '残す所（左・上 ← 中央 → 右・下）', snsShift);
+    const snsBox = h('div', { class: 'sns-box' }, h('label', null, '余白・はみ出し', snsMode), shiftRow, snsLook);
+    const loud = h('select', null, h('option', { value: '' }, 'そのまま'), ...[['-14', '−14 LUFS（YouTube・SNS）'], ['-16', '−16 LUFS（Podcast）'], ['-23', '−23 LUFS（放送）']].map(([v, t]) => h('option', { value: v, selected: v === String(pref.loud || '') }, t)));
     // AI 高画質化
     const aiKind = h('select', null, h('option', { value: '' }, 'しない'), ...Object.entries(AiEnhance.MODELS).map(([k2, [, t]]) => h('option', { value: k2, selected: k2 === pref.ai }, t)));
     const aiAll = h('input', { type: 'checkbox', checked: !!pref.aiAll });
+    const aiFaces = h('input', { type: 'checkbox', checked: pref.aiFaces !== false });
     const aiNote = h('p', { class: 'hint' });
     const aiTry = h('button', { type: 'button', class: 'block', disabled: true }, '今のコマで試す（AI あり・なしを比べる）');
     const aiBox = h('div', { class: 'ai-box' },
       h('label', null, 'AI 高画質化', aiKind),
       h('label', { class: 'inline' }, aiAll, '拡大しない動画にも掛ける（ノイズ除去として）'),
+      h('label', { class: 'inline' }, aiFaces, `遠くの小さい顔を別に直す（高さ ${Faces.LIMIT} 画素以下の顔。大きい顔は触らない）`),
       aiTry, aiNote);
     let gpu = null;
     AiEnhance.support().then((g) => { gpu = g; update(); });
@@ -198,25 +215,39 @@ const Exporter = (() => {
     const timeEst = h('p', { class: 'export-time' });
     const fname = h('input', { type: 'text', class: 'wide-input', autocapitalize: 'off', autocomplete: 'off' });
     let autoName = '';
+    const dims = () => { const s = Sns.get(sns.value); return s ? [s.width, s.height] : outSize(P, size.value); };
+    const span = () => {
+      const r = range.value === 'sel' ? selRange : [0, total], s = Sns.get(sns.value);
+      return s && s.max_seconds ? [r[0], Math.min(r[1], r[0] + Math.floor(s.max_seconds * fps))] : r;
+    };
     const current = () => {
-      const r = range.value === 'sel' ? selRange : [0, total];
-      const [w, hh] = outSize(P, size.value);
+      const r = span();
+      const [w, hh] = dims();
       return { a: r[0], b: r[1], width: w, height: hh, subtitles: !hasSubs || subs.checked,
-        ai: aiKind.value && !aiKind.disabled && !(gpu && !gpu.webgpu) ? { kind: aiKind.value, all: aiAll.checked } : null };
+        mode: snsMode.value, shift: Number(snsShift.value) / 100, loudness: loud.value ? Number(loud.value) : null,
+        ai: aiKind.value && !aiKind.disabled && !(gpu && !gpu.webgpu) ? { kind: aiKind.value, all: aiAll.checked, faces: aiFaces.checked } : null };
     };
     const update = () => {
       // ファイル名: 自分で書き換えていなければ、設定に合わせて付け直す
       const nm = exportName(P, current());
       if (!fname.value || fname.value === autoName) fname.value = nm;
       autoName = nm;
-      const [w, hh] = outSize(P, size.value);
-      const r = range.value === 'sel' ? selRange : [0, total];
+      const [w, hh] = dims();
+      const r = span();
+      const s = Sns.get(sns.value), full = range.value === 'sel' ? selRange : [0, total];
+      size.disabled = !!s;
+      snsBox.hidden = !s || !Sns.reshapes(P, w, hh);
+      shiftRow.hidden = snsMode.value !== 'fill';
+      snsNote.hidden = !s;
+      if (s) snsNote.textContent = `${w} × ${hh}・長さ ${fmtDur((full[1] - full[0]) / fps)}${s.max_seconds ? `（上限 ${fmtDur(s.max_seconds)}）` : ''}` + (r[1] < full[1] ? '。上限を超えた後ろは切って書き出します。' : '');
+      snsNote.classList.toggle('warn', r[1] < full[1]);
       const sec = (r[1] - r[0]) / fps;
       const bytes = (bitrateFor(quality.value, w, hh, fps) + 192000) / 8 * sec;
       est.textContent = `${w} × ${hh}・${Math.round(fps * 1000) / 1000} fps・H.264　だいたい ${fmtBytes(bytes)}`;
       // かかる時間（AI が使えない端末では AI 抜きで）
-      const aiOn = aiKind.value && !(gpu && !gpu.webgpu) ? { kind: aiKind.value, all: aiAll.checked } : null;
-      const te = estimateTime(P, r[0], r[1], w, hh, aiOn);
+      const aiOn = aiKind.value && !(gpu && !gpu.webgpu) ? { kind: aiKind.value, all: aiAll.checked, faces: aiFaces.checked } : null;
+      const q = snsBox.hidden ? P : shaped(P, current());
+      const te = estimateTime(q, r[0], r[1], w, hh, aiOn);
       timeEst.textContent = `書き出しにかかる時間: ${fmtSpan(te.total)}${te.ai ? `（うち AI ${fmtSpan(te.ai)}）` : ''}`;
       timeEst.append(h('span', { class: 'hint' }, te.measured ? '　この端末で測った速さから' : '　目安です（一度書き出すと、この端末の速さで出します）'));
       // AI の説明
@@ -225,7 +256,7 @@ const Exporter = (() => {
         aiNote.textContent = 'このブラウザは WebGPU に対応していないので使えません（iPadOS 26 以降の Safari、PC の Chrome で使えます）。';
         return;
       }
-      const t = aiTargets(P, r[0], r[1], w, aiAll.checked);
+      const t = aiTargets(q, r[0], r[1], w, aiAll.checked);
       aiTry.disabled = !aiKind.value || !gpu;
       if (!aiKind.value) {
         aiNote.textContent = '1280×720 以下の動画（アナログ・DVD・古いスマホの映像など）を AI で 4 倍に描き直し、ぼけとノイズを取ってから書き出します。';
@@ -237,18 +268,21 @@ const Exporter = (() => {
           + (AiEnhance.measured() ? '' : 'AI の速さは端末で大きく変わります。「今のコマで試す」で測ると、上の時間がこの端末に合います。');
       }
     };
-    [range, size, quality, aiKind, aiAll, subs].forEach((s) => s.addEventListener('change', update));
+    [range, size, quality, aiKind, aiAll, aiFaces, subs, snsMode, snsShift, loud].forEach((s) => s.addEventListener('change', update));
+    sns.addEventListener('change', () => { const s = Sns.get(sns.value); if (s) loud.value = String(s.loudness); update(); });
+    snsLook.addEventListener('click', () => lookSns(P, current(), clamp(Math.round(Engine.position()), 0, total - 1)));
     aiTry.addEventListener('click', async () => {
-      const r = range.value === 'sel' ? selRange : [0, total];
-      const [w, hh] = outSize(P, size.value);
-      await tryAi(P, clamp(Math.round(Engine.position()), r[0], r[1] - 1), w, hh, aiKind.value, aiAll.checked, hasSubs ? subs.checked : true);
+      const o = current();
+      await tryAi(P, clamp(Math.round(Engine.position()), o.a, o.b - 1), o);
       update();
     });
     update();
     const body = h('div', { class: 'form' },
       h('label', null, '範囲', range),
+      h('label', null, 'SNS に合わせる', sns), snsNote, snsBox,
       h('label', null, '大きさ', size),
       h('label', null, '画質', quality),
+      h('label', null, '音の大きさをそろえる', loud),
       hasSubs ? h('label', { class: 'inline' }, subs, '字幕を動画に入れる（焼き込み）') : null,
       est,
       h('label', null, 'ファイル名', fname),
@@ -261,19 +295,43 @@ const Exporter = (() => {
       buttons: [{ label: 'やめる', value: false }, { label: 'まとめて書き出しに登録', value: 'batch' }, { label: '書き出す', value: true, primary: true }],
     });
     if (!ok) return;
-    const r = range.value === 'sel' ? selRange : [0, total];
     const [w, hh] = outSize(P, size.value);
     // 次の書き出しのために覚える（AI は使えない端末でも選んだ種類を覚えておく）
-    saveLs(PREF_KEY, { short: Math.min(w, hh), quality: quality.value, ai: aiKind.value, aiAll: aiAll.checked, subs: hasSubs ? subs.checked : pref.subs !== false });
+    saveLs(PREF_KEY, { short: Math.min(w, hh), quality: quality.value, ai: aiKind.value, aiAll: aiAll.checked, aiFaces: aiFaces.checked, sns: sns.value, snsMode: snsMode.value, loud: loud.value, subs: hasSubs ? subs.checked : pref.subs !== false });
     if (ok === 'batch') {
       // この作品を登録し、今の設定（大きさ・画質・AI・字幕）をまとめて書き出しの設定にする
-      Batch.setOpts({ size: size.value === 'full' ? 'full' : String(Math.min(w, hh)), quality: quality.value, ai: aiKind.disabled ? '' : aiKind.value, aiAll: aiAll.checked, subtitles: !hasSubs || subs.checked });
+      Batch.setOpts({ size: size.value === 'full' ? 'full' : String(Math.min(w, hh)), quality: quality.value, ai: aiKind.disabled ? '' : aiKind.value, aiAll: aiAll.checked, aiFaces: aiFaces.checked, sns: sns.value, snsMode: snsMode.value, loud: loud.value, subtitles: !hasSubs || subs.checked });
       Batch.add(P.id);
       toast(`「${P.name}」をまとめて書き出しに登録しました（${Batch.ids().length} 本）`, 3500);
       return;
     }
     const o = current();
-    await run(P, { ...o, bitrate: bitrateFor(quality.value, w, hh, fps), name: fname.value.trim() || exportName(P, o) });
+    await run(P, { ...o, bitrate: bitrateFor(quality.value, o.width, o.height, fps), name: fname.value.trim() || exportName(P, o) });
+  }
+
+  /** 書き出し用の写し（SNS の形・音の大きさを変える時）。変えないなら作品そのまま */
+  function shaped(P, o) {
+    const re = Sns.reshapes(P, o.width, o.height);
+    if (!re && (o.loudness === null || o.loudness === undefined)) return P;
+    const q = JSON.parse(JSON.stringify(P));
+    if (re) Sns.reframe(q, o.width, o.height, o.mode || 'fill', o.shift || 0);
+    return q;
+  }
+
+  /** SNS の形にした今のコマを見る */
+  async function lookSns(P, o, fr) {
+    const k = 640 / Math.max(o.width, o.height), w = even(o.width * k), hh = even(o.height * k);
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = hh; cv.className = 'export-preview sns-look';
+    try {
+      await Promise.all([Telop.load(), Motion.load()]);
+      const q = shaped(P, o);
+      await Engine.withProject(q, async () => {
+        const painter = framePainter(q, { a: fr, b: fr + 1, width: w, height: hh, subtitles: o.subtitles, ai: null });
+        try { await painter.prepare(); await painter.frame(fr, cv.getContext('2d', { alpha: false })); } finally { painter.close(); }
+      });
+    } catch (err) { console.error(err); toast('絵を作れませんでした: ' + err.message, 4000); return; }
+    await showDialog({ title: 'SNS の形（今のコマ）', body: cv, wide: true });
   }
 
   // ---- 1 コマの描画（書き出しと「今のコマで試す」で共通） ---------------------------------------
@@ -286,6 +344,8 @@ const Exporter = (() => {
     const aiCanvas = new Map();      // クリップ ID → {key, canvas}（同じ素材のコマは描き直さない）
     const aiIds = o.ai ? aiTargets(P, o.a, o.b, o.width, o.ai.all).ids : new Set();
     const k = o.width / P.width;
+    const faces = o.ai && o.ai.faces && aiIds.size ? new Faces.Keeper(o.ai.kind) : null;
+    let faceMs = 0, faceN = 0;
     const pt = {
       aiIds,
       aiSec: 0,                      // AI にかかった秒（書き出しの速さを覚える時に引く）
@@ -295,7 +355,9 @@ const Exporter = (() => {
           if (m && m.kind === 'image' && !images.has(c.media)) images.set(c.media, await Media.image(c.media));
         }
         await Stabilize.prepare(P);
+        if (faces) await faces.prepare();
       },
+      get faces() { return faces ? faces.count : 0; },
       async frame(fr, g, useAi = true) {
         const vis = Engine.visibleClips(fr);
         const frames = new Map();
@@ -320,6 +382,7 @@ const Exporter = (() => {
             if (e.key !== key) {
               const t0 = performance.now();
               await AiEnhance.enhance(f.img, f.w, f.h, o.ai.kind, e.canvas);
+              if (faces) { const t1 = performance.now(); await faces.fix(f, e.canvas, c.id, t); faceMs += performance.now() - t1; faceN++; }
               pt.aiSec += (performance.now() - t0) / 1000;
               e.key = key;
             }
@@ -341,14 +404,20 @@ const Exporter = (() => {
         for (const r of readers.values()) if (r) r.close();
         readers.clear();
         aiCanvas.clear();
+        if (faceN >= 12) { try { localStorage.setItem(FACE_KEY, (faceSec() + faceMs / faceN / 1000) / 2); } catch { /* 覚えないだけ */ } }
       },
     };
     return pt;
   }
 
   /** 「今のコマで試す」: 出力の大きさで AI あり・なしを描いて、真ん中を等倍で比べる */
-  async function tryAi(P, fr, w, hh, kind, all, subtitles) {
-    const o = { a: fr, b: fr + 1, width: w, height: hh, subtitles, ai: { kind, all } };
+  async function tryAi(P0, fr, o0) {
+    const o = { ...o0, a: fr, b: fr + 1 }, w = o.width, hh = o.height, kind = o.ai.kind;
+    await Promise.all([Telop.load(), Motion.load()]);
+    const P = shaped(P0, o);
+    return Engine.withProject(P, () => tryAiCore(P, fr, o, w, hh, kind));
+  }
+  async function tryAiCore(P, fr, o, w, hh, kind) {
     const painter = framePainter(P, o);
     if (!painter.aiIds.size) { toast('このコマには AI を掛ける動画がありません'); return; }
     const pb = progressBox('AI を準備しています', null, '初めての時は AI の部品（約 30MB）を読み込みます。');
@@ -388,7 +457,7 @@ const Exporter = (() => {
     slider.addEventListener('input', set);
     set();
     const body = h('div', null, wrap, slider,
-      h('p', { class: 'hint' }, `出力 ${w} × ${hh} の真ん中を等倍で表示しています。つまみで左右を動かして比べられます。1 コマの AI にかかった時間: ${sec.toFixed(2)} 秒。`));
+      h('p', { class: 'hint' }, `出力 ${w} × ${hh} の真ん中を等倍で表示しています。つまみで左右を動かして比べられます。1 コマの AI にかかった時間: ${sec.toFixed(2)} 秒。${o.ai.faces ? (painter.faces ? '小さい顔も直しています。' : '小さい顔は見つかりませんでした。') : ''}`));
     await showDialog({ title: `AI 高画質化（${AiEnhance.MODELS[kind][1]}）`, body, wide: true });
   }
 
@@ -552,6 +621,14 @@ const Exporter = (() => {
 
   // ---- 本体 ---------------------------------------------------------------------
   async function run(P, o) {
+    if (o.b - o.a <= 0) return null;
+    await Promise.all([Telop.load(), Motion.load(), Effects.load()]);
+    const q = shaped(P, o);
+    const name = o.name || exportName(P, o);              // 名前は元の作品から
+    return Engine.withProject(q, () => runCore(q, { ...o, name }));
+  }
+
+  async function runCore(P, o) {
     const fps = Proj.fps(P);
     const n = o.b - o.a;
     if (n <= 0) return;
@@ -568,7 +645,6 @@ const Exporter = (() => {
     try {
       if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; }
       await Store.removeExport(o.keepOthers ? (o.tmp || TMP) : undefined);   // まとめて書き出しは前の分を残す
-      await Promise.all([Telop.load(), Motion.load()]);
       const vcfg = await videoConfig(o.width, o.height, fps, o.bitrate);
       if (!vcfg) throw new Error(`この端末では ${o.width}×${o.height} の H.264 に書き出せません。大きさを下げてみてください。`);
       if (o.ai && painter.aiIds.size) {
@@ -579,7 +655,12 @@ const Exporter = (() => {
 
       // 音声
       pb.set('音声を混ぜています', 0);
-      const mix = await Engine.renderMix(P, o.a, o.b, SR);
+      let mix = await Engine.renderMix(P, o.a, o.b, SR);
+      if (mix && o.loudness !== null && o.loudness !== undefined) {
+        // 先に全部混ぜて測り、マスターの音量で差を埋めて混ぜ直す（リミッターは後から掛かる）
+        const lu = AudioFx.measureBuffer(mix).integrated();
+        if (lu > -70) { P.master_db = (P.master_db || 0) + o.loudness - lu; mix = await Engine.renderMix(P, o.a, o.b, SR); }
+      }
       if (cancelled) throw new Error('cancel');
       let audio = null;
       let aChunks = [];
@@ -698,7 +779,7 @@ const Exporter = (() => {
       return null;
     } finally {
       painter.close();
-      if (o.ai) AiEnhance.release();
+      if (o.ai) { AiEnhance.release(); Faces.release(); }
       if (wake) { try { await wake.release(); } catch { /* 済み */ } }
       Engine.refresh();
     }

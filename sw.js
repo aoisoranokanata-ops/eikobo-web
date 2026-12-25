@@ -8,7 +8,7 @@
    ネットワーク優先。iPad のホーム画面アプリでは待機中の SW が切り替わらないことがあるので、待機させない。
    ファイルを直したら、下の VERSION と js/util.js の APP_VERSION を必ず上げること。
    ------------------------------------------------------------ */
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const PREFIX = 'eikobo-web-';
 const CACHE = PREFIX + 'v' + VERSION;
 // AI の部品（vendor/ の onnxruntime・models/ の重み、合わせて約 45MB）は版をまたいで取っておく別のキャッシュ。
@@ -17,11 +17,12 @@ const AI_CACHE = PREFIX + 'ai-1';
 const ASSETS = [
   './', './index.html', './oauth.html', './manifest.webmanifest', './css/app.css',
   './js/util.js', './js/store.js', './js/opfs-worker.js', './js/mp4.js', './js/media.js', './js/project.js',
-  './js/engine.js', './js/decode.js', './js/stabilize.js', './js/aienhance.js', './js/mux.js', './js/exporter.js', './js/batch.js', './js/stream-worker.js',
+  './js/engine.js', './js/decode.js', './js/stabilize.js', './js/aienhance.js', './js/mux.js', './js/exporter.js', './js/faces.js', './js/sns.js', './js/genmeta.js', './js/segments.js', './js/sounds.js', './js/batch.js', './js/stream-worker.js',
   './js/timeline.js', './js/inspector.js', './js/app.js',
-  './js/keyframes.js', './js/grade.js', './js/audiofx.js', './js/mixer.js', './js/recorder.js', './js/zip.js', './js/ekp.js', './js/gdrive.js',
+  './js/keyframes.js', './js/grade.js', './js/effects.js', './js/audiofx.js', './js/mixer.js', './js/recorder.js', './js/zip.js', './js/ekp.js', './js/gdrive.js',
   './js/telop.js', './js/textrender.js', './js/motion.js', './js/telopdraw.js', './js/srt.js', './js/stylepicker.js',
-  './assets/telop_styles/bases.json', './assets/telop_styles/palettes.json', './assets/telop_motions/motions.json',
+  './assets/telop_styles/bases.json', './assets/telop_styles/palettes.json', './assets/telop_motions/motions.json', './assets/effects/effects.json', './assets/export_presets.json', './assets/se/se.json',
+  ...'tap click pop bubble blip correct wrong whoosh whoosh_long swipe page tape_stop impact boom hit sparkle bell rise drum_roll glitch shutter type'.split(' ').map((k) => `./assets/se/${k}.wav`),
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

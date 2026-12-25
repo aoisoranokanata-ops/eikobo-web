@@ -6,7 +6,7 @@
    ------------------------------------------------------------ */
 const Store = (() => {
   const DB_NAME = 'eikobo-web';
-  const DB_VER = 3;                    // 2: luts（読み込んだ .cube）を足した、3: stab（手ぶれ補正の解析）
+  const DB_VER = 4;                    // 2: luts（読み込んだ .cube）を足した、3: stab（手ぶれ補正の解析）、4: sounds（自分で足した効果音）
   const DIR = ['eikobo-web', 'media'];
   let dbp = null;
   const memFiles = new Map();          // OPFS が使えない時だけ（再読み込みで消える）
@@ -21,6 +21,7 @@ const Store = (() => {
         if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('luts')) db.createObjectStore('luts', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('stab')) db.createObjectStore('stab', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('sounds')) db.createObjectStore('sounds', { keyPath: 'id' });
       };
       req.onsuccess = () => {
         const db = req.result;

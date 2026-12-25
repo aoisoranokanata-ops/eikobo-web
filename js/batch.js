@@ -10,7 +10,7 @@
    ------------------------------------------------------------ */
 const Batch = (() => {
   const KEY = 'eikobo-web:batch';
-  const DEF = { size: '1080', quality: 'std', ai: 'general', aiAll: false, subtitles: true };
+  const DEF = { size: '1080', quality: 'std', ai: 'general', aiAll: false, aiFaces: true, sns: '', snsMode: 'fill', loud: '', subtitles: true };
   const SIZES = [['full', '作品の大きさのまま'], ['2160', '2160p（4K）'], ['1080', '1080p'], ['720', '720p']];
   let results = [];          // 最後のまとめて書き出しの結果 [{name, file, error}]
   let urls = [];
@@ -51,6 +51,7 @@ const Batch = (() => {
   /** まとめて書き出しの画面。登録の一覧・追加・設定・実行 */
   async function open() {
     if (App.project) await App.save();
+    await Sns.load().catch(() => {});
     const list = h('div', { class: 'batch-list' });
     const o = opts();
     const sizes = SIZES.some(([v]) => v === o.size) ? SIZES : [...SIZES, [o.size, `${o.size}p`]];
@@ -59,6 +60,11 @@ const Batch = (() => {
     const ai = h('select', null, h('option', { value: '' }, 'しない'),
       ...Object.entries(AiEnhance.MODELS).map(([k, [, t]]) => h('option', { value: k, selected: k === o.ai }, t)));
     const aiAll = h('input', { type: 'checkbox', checked: !!o.aiAll });
+    const aiFaces = h('input', { type: 'checkbox', checked: o.aiFaces !== false });
+    const sns = h('select', null, h('option', { value: '' }, '使わない'), ...Sns.list.map((x) => h('option', { value: x.id, selected: x.id === o.sns }, x.name)));
+    const snsMode = h('select', null, ...Object.entries(Sns.MODES).map(([k, t]) => h('option', { value: k, selected: k === o.snsMode }, t)));
+    const loud = h('select', null, ...[['', 'そのまま'], ['-14', '−14 LUFS（YouTube・SNS）'], ['-16', '−16 LUFS（Podcast）'], ['-23', '−23 LUFS（放送）']].map(([k, t]) => h('option', { value: k, selected: k === String(o.loud) }, t)));
+    sns.addEventListener('change', () => { const s = Sns.get(sns.value); if (s) loud.value = String(s.loudness); });
     const subs = h('input', { type: 'checkbox', checked: o.subtitles !== false });
     const note = h('p', { class: 'hint' });
     const fileIn = h('input', { type: 'file', multiple: true, accept: 'video/*,.mov,.mp4,.m4v', hidden: true });
@@ -76,6 +82,8 @@ const Batch = (() => {
           h('button', { class: 'small', 'aria-label': '下へ', onclick: () => { move(pr.id, 1); refresh(); } }, '↓'),
           h('button', { class: 'small danger', 'aria-label': '外す', onclick: () => { remove(pr.id); refresh(); } }, '外す')));
       });
+      size.disabled = !!sns.value;
+      snsMode.disabled = !sns.value;
       const g = await AiEnhance.support();
       if (!g.webgpu) { ai.value = ''; ai.disabled = true; aiAll.disabled = true; }
       note.textContent = (ai.value
@@ -83,17 +91,21 @@ const Batch = (() => {
         : '') + 'ファイル名は「元の名前_1080p_AI高画質」のように、変えた内容を後ろに付けます。書き出し中は画面を開いたままにしてください。'
         + (!g.webgpu ? '（このブラウザは WebGPU に対応していないので AI 高画質化は使えません）' : '');
     };
-    const saveOpts = () => setOpts({ size: size.value, quality: quality.value, ai: ai.disabled ? '' : ai.value, aiAll: aiAll.checked, subtitles: subs.checked });
-    [size, quality, ai, aiAll, subs].forEach((e) => e.addEventListener('change', () => { saveOpts(); refresh(); }));
+    const saveOpts = () => setOpts({ size: size.value, quality: quality.value, ai: ai.disabled ? '' : ai.value, aiAll: aiAll.checked, aiFaces: aiFaces.checked, sns: sns.value, snsMode: snsMode.value, loud: loud.value, subtitles: subs.checked });
+    [size, quality, ai, aiAll, aiFaces, sns, snsMode, loud, subs].forEach((e) => e.addEventListener('change', () => { saveOpts(); refresh(); }));
     const body = h('div', { class: 'form' },
       list,
       h('div', { class: 'batch-add' },
         h('button', { type: 'button', onclick: () => { action = 'pick'; closeDlg('pick'); } }, '＋ 作品を選ぶ'),
         h('button', { type: 'button', onclick: () => fileIn.click() }, '＋ 動画を読み込んで登録'), fileIn),
+      h('label', null, 'SNS に合わせる', sns),
+      h('label', null, '余白・はみ出し（形が変わる時）', snsMode),
       h('label', null, '大きさ（短い辺）', size),
       h('label', null, '画質', quality),
+      h('label', null, '音の大きさをそろえる', loud),
       h('label', null, 'AI 高画質化', ai),
       h('label', { class: 'inline' }, aiAll, '拡大しない動画にも掛ける（ノイズ除去として）'),
+      h('label', { class: 'inline' }, aiFaces, '遠くの小さい顔を別に直す（AI 高画質化の時）'),
       h('label', { class: 'inline' }, subs, '字幕を動画に入れる（焼き込み）'),
       note);
     let closeDlg = null;
@@ -155,6 +167,8 @@ const Batch = (() => {
       return;
     }
     const o = opts();
+    await Sns.load().catch(() => {});
+    const sn = Sns.get(o.sns);
     if (App.project) await App.save();
     const back = App.project ? App.project.id : null;
     urls.forEach((u) => URL.revokeObjectURL(u));
@@ -174,8 +188,9 @@ const Batch = (() => {
           if (c.media && !(await Store.readFile(c.media))) throw new Error(`見つからない素材があります（${(P.media[c.media] || {}).name || c.media}）`);
         }
         const fps = Proj.fps(P);
-        const [w, hh] = Exporter.outSize(P, o.size);
-        const x = { a: 0, b: Proj.duration(P), width: w, height: hh, subtitles: o.subtitles !== false, ai: o.ai ? { kind: o.ai, all: !!o.aiAll } : null };
+        const [w, hh] = sn ? [sn.width, sn.height] : Exporter.outSize(P, o.size);
+        const len = Proj.duration(P);
+        const x = { a: 0, b: sn && sn.max_seconds ? Math.min(len, Math.floor(sn.max_seconds * fps)) : len, mode: o.snsMode, shift: 0, loudness: o.loud ? Number(o.loud) : null, width: w, height: hh, subtitles: o.subtitles !== false, ai: o.ai ? { kind: o.ai, all: !!o.aiAll, faces: o.aiFaces !== false } : null };
         let name = Exporter.exportName(P, x);
         for (let k = 2; used.has(name); k++) name = `${Exporter.exportName(P, x)}_${k}`;
         used.add(name);

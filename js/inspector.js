@@ -266,7 +266,7 @@ const Inspector = (() => {
     const g = c.grade || {};
     const setG = (k, v) => { const n = { ...(c.grade || {}) }; if (v === undefined || v === null) delete n[k]; else n[k] = v; c.grade = Object.keys(n).length ? n : null; };
     const looks = [['', 'ルックを選ぶ…']].concat(Object.keys(Grade.LOOKS).map((k) => [k, k]));
-    const rows = [selectRow('ルック', looks, '', (v) => { if (v) hooks.edit('ルック', () => { c.grade = { ...Grade.LOOKS[v] }; }); })];
+    const rows = [selectRow('ルック', looks, '', (v) => { if (v) hooks.edit('ルック', () => { c.grade = { ...Grade.LOOKS[v], ...(c.grade && c.grade.match ? { match: c.grade.match } : {}) }; }); })];
     for (const [k, [d, lo, hi, label, step]] of Object.entries(Grade.PARAMS)) {
       if (k === 'lut_mix') continue;
       rows.push(slider(label.replace(/（.*）/, ''), { min: lo, max: hi, step, get: () => Number(g[k] ?? d), set: (v) => setG(k, Math.abs(v - d) < 1e-9 ? undefined : v), label2: label }));
@@ -289,8 +289,75 @@ const Inspector = (() => {
     const err = g.lut ? Grade.error(g.lut) : '';
     if (err) rows.push(h('p', { class: 'insp-hint warn' }, err));
     if (g.lut) rows.push(slider('LUT の強さ', { min: 0, max: 100, step: 1, get: () => Math.round(Number(g.lut_mix ?? 1) * 100), set: (v) => setG('lut_mix', v / 100), unit: '%' }));
-    rows.push(h('button', { class: 'block', disabled: !c.grade, onclick: () => hooks.edit('色を戻す', () => { c.grade = null; }) }, '色を元に戻す'));
+    const own = Object.keys(g).some((k) => k !== 'match');
+    rows.push(h('button', { class: 'block', disabled: !own, onclick: () => hooks.edit('色を戻す', () => { c.grade = g.match ? { match: g.match } : null; }) }, '色を元に戻す'));
+    if (g.match) rows.push(h('button', { class: 'block', onclick: () => hooks.edit('つなぎ目の色合わせを外す', () => setG('match', null)) }, 'つなぎ目の色合わせを外す'));
     return section('色', ...rows);
+  }
+
+  /** エフェクト（重ねた順に掛かる） */
+  function renderEffects(c) {
+    if (!Effects.ready) { Effects.load().then(() => render(), () => {}); return section('エフェクト', h('p', { class: 'insp-hint' }, '読み込んでいます…')); }
+    const fx = c.fx || [];
+    // 配列・中身は差し替える（取り消しの記録と混ざらないように）
+    const put = (list) => { c.fx = list.length ? list : null; };
+    const patch = (i, o) => put((c.fx || []).map((x, j) => (j === i ? { ...x, ...o } : x)));
+    const groups = new Map();
+    for (const e of Effects.list()) { if (!groups.has(e.category)) groups.set(e.category, []); groups.get(e.category).push(e); }
+    const add = h('select', { 'aria-label': 'エフェクトを足す' }, h('option', { value: '' }, '＋ エフェクトを足す…'),
+      ...[...groups].map(([cat, es]) => h('optgroup', { label: cat }, ...es.map((e) => h('option', { value: e.id }, e.name)))));
+    add.addEventListener('change', () => { if (add.value) hooks.edit('エフェクト', () => put([...(c.fx || []), Effects.make(add.value)])); });
+    const rows = [add];
+    fx.forEach((x, i) => {
+      const e = Effects.get(x.id);
+      const btn = (t, label, off, fn) => h('button', { class: 'small', 'aria-label': label, title: label, disabled: off, onclick: () => hooks.edit(label, fn) }, t);
+      const swap = (d) => () => { const l = (c.fx || []).slice(); l.splice(i + d, 0, l.splice(i, 1)[0]); put(l); };
+      rows.push(h('div', { class: 'fx-head' },
+        h('label', null, h('input', { type: 'checkbox', checked: x.on !== false, onchange: (ev) => { const on = ev.target.checked; hooks.edit(on ? 'エフェクトを使う' : 'エフェクトを休む', () => patch(i, { on })); } }), h('span', null, e ? e.name : x.id)),
+        btn('↑', '先に掛ける', i === 0, swap(-1)), btn('↓', '後に掛ける', i === fx.length - 1, swap(1)),
+        btn('✕', 'エフェクトを外す', false, () => put((c.fx || []).filter((_, j) => j !== i)))));
+      if (!e) { rows.push(h('p', { class: 'insp-hint warn' }, 'この端末では表示できないエフェクトです（Windows 版では掛かります）。')); return; }
+      if (e.note) rows.push(h('p', { class: 'insp-hint' }, e.note));
+      const cur = () => (c.fx || [])[i] || x;
+      for (const q of e.params) {
+        rows.push(slider(q.label, { min: q.min, max: q.max, step: q.step, get: () => Effects.values(e, cur().p)[q.key], set: (v) => patch(i, { p: { ...Effects.values(e, cur().p), [q.key]: v } }) }));
+      }
+      rows.push(slider('混ぜ具合', { min: 0, max: 100, step: 1, unit: '%', get: () => Math.round(Number(cur().mix ?? 1) * 100), set: (v) => patch(i, { mix: v / 100 }) }));
+      rows.push(h('label', { class: 'insp-row check' },
+        h('input', { type: 'checkbox', checked: !!x.area, onchange: (ev) => { const on = ev.target.checked; hooks.edit('エフェクトの範囲', () => patch(i, { area: on ? [0.35, 0.35, 0.65, 0.65] : null })); } }),
+        h('span', null, '範囲を決めて掛ける')));
+      if (x.area) {
+        const ar = () => cur().area || [0, 0, 1, 1];
+        const ax = (label, k, size) => slider(label, {
+          min: 0, max: 100, step: 1, unit: '%',
+          get: () => Math.round((size ? ar()[k + 2] - ar()[k] : (ar()[k + 2] + ar()[k]) / 2) * 100),
+          set: (v) => {
+            const a = ar().slice();
+            const len = size ? Math.max(0.02, v / 100) : a[k + 2] - a[k];
+            const mid = clamp(size ? (a[k + 2] + a[k]) / 2 : v / 100, len / 2, 1 - len / 2);
+            a[k] = mid - len / 2; a[k + 2] = mid + len / 2;
+            patch(i, { area: a.map((n) => Math.round(clamp(n, 0, 1) * 1e4) / 1e4) });
+          },
+        });
+        rows.push(ax('横の中心', 0, false), ax('縦の中心', 1, false), ax('幅', 0, true), ax('高さ', 1, true));
+      }
+    });
+    if (fx.length > 1) rows.push(h('p', { class: 'insp-hint' }, '上から順に掛かります。'));
+    return section('エフェクト', ...rows);
+  }
+
+  /** AI で作った素材の条件 */
+  function renderGen(m) {
+    const g = m.gen;
+    const copy = (text, what) => navigator.clipboard.writeText(text).then(() => toast(what + 'をコピーしました'), () => toast('コピーできませんでした'));
+    return section('AI の生成の条件',
+      info('作り方', [g.app, g.label || g.family].filter(Boolean).join(' / ') || '—'),
+      g.seed !== undefined && g.seed !== null ? info('シード', String(g.seed)) : null,
+      g.width ? info('大きさ', `${g.width}×${g.height}${g.seconds ? `・${g.seconds} 秒` : ''}`) : null,
+      h('p', { class: 'gen-prompt' }, g.prompt || ''),
+      h('div', { class: 'insp-buttons' },
+        h('button', { onclick: () => copy(g.prompt || '', 'プロンプト') }, 'プロンプトをコピー'),
+        h('button', { onclick: () => copy(JSON.stringify(g, null, 1), '条件') }, '条件を全部コピー')));
   }
 
   function renderCrop(c) {
@@ -328,7 +395,7 @@ const Inspector = (() => {
     const fps = F();
     const old = Stabilize.get(c.media);
     // クリップの範囲（前後に 1 秒の余裕）。前の解析の範囲も含める（同じ素材の別のクリップのため）
-    let a = Math.max(0, c.src_in - 1), b = Math.min(m.duration || 1e9, c.src_in + c.duration / fps * c.speed + 1);
+    let a = Math.max(0, c.src_in - 1), b = Math.min(m.duration || 1e9, c.src_in + Proj.srcOff(c, c.duration, fps) + 1);
     if (old) { a = Math.min(a, old.start / old.fps); b = Math.max(b, (old.start + old.n) / old.fps); }
     let cancelled = false;
     const pb = progressBox('手ぶれを解析しています', () => { cancelled = true; });
@@ -405,6 +472,7 @@ const Inspector = (() => {
       ));
       root.append(renderKeys(c));
       root.append(renderGrade(c));
+      root.append(renderEffects(c));
       root.append(renderCrop(c));
       if (m && m.kind === 'video') root.append(renderStab(c, m));
     } else {
@@ -414,14 +482,26 @@ const Inspector = (() => {
       root.append(renderKeys(c));
       root.append(...renderAudioFx(c));
     }
+    if (m && m.gen) root.append(renderGen(m));
     root.append(renderTransition(c));
+    if (!isAudio && m && m.kind === 'video') {
+      root.append(section('つなぎ目・続き',
+        h('button', { class: 'block', onclick: () => hooks.segments() }, 'つなぎ目を調べる・色をそろえる…'),
+        h('button', { class: 'block', onclick: () => hooks.saveFrame(c, 'last') }, '最後のコマを画像で保存'),
+        h('button', { class: 'block', onclick: () => hooks.saveFrame(c, 'here') }, '再生位置のコマを画像で保存')));
+    }
     root.append(section('フェード・速さ',
       slider('フェードイン', { min: 0, max: Math.min(10, maxFade).toFixed(2), step: 0.05, get: () => Math.round(c.fade_in / F() * 100) / 100, set: (v) => { c.fade_in = Math.min(c.duration, Math.round(v * F())); }, unit: '秒' }),
       slider('フェードアウト', { min: 0, max: Math.min(10, maxFade).toFixed(2), step: 0.05, get: () => Math.round(c.fade_out / F() * 100) / 100, set: (v) => { c.fade_out = Math.min(c.duration, Math.round(v * F())); }, unit: '秒' }),
+      Proj.isRamp(c) ? info('今の速さ', `${+c.speed.toFixed(2)} 倍 → ${+c.speed_end.toFixed(2)} 倍に変化`) : null,
       m && m.kind !== 'image'
-        ? selectRow('速さ', [['0.25', '0.25 倍'], ['0.5', '0.5 倍'], ['0.75', '0.75 倍'], ['1', '1 倍（そのまま）'], ['1.25', '1.25 倍'], ['1.5', '1.5 倍'], ['2', '2 倍'], ['3', '3 倍'], ['4', '4 倍']]
-          .concat([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4].includes(c.speed) ? [] : [[String(c.speed), c.speed + ' 倍']]),
-        String(c.speed), (v) => hooks.edit('速さ', () => { for (const x of Proj.linked(p, c)) Proj.setSpeed(p, x, parseFloat(v)); }))
+        ? selectRow('速度の変化', [['', '選ぶ…'], ...Object.entries(Proj.SPEED_RAMPS).map(([k, [n]]) => [k, n])], '',
+          (v) => { if (v) hooks.edit('速度の変化', () => Proj.setSpeedRamp(p, c, Proj.SPEED_RAMPS[v][1])); })
+        : null,
+      m && m.kind !== 'image'
+        ? selectRow('速さ（一定）', [['0.25', '0.25 倍'], ['0.5', '0.5 倍'], ['0.75', '0.75 倍'], ['1', '1 倍（そのまま）'], ['1.25', '1.25 倍'], ['1.5', '1.5 倍'], ['2', '2 倍'], ['3', '3 倍'], ['4', '4 倍']]
+          .concat(Proj.isRamp(c) ? [['', '変化中']] : [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4].includes(c.speed) ? [] : [[String(c.speed), c.speed + ' 倍']]),
+        Proj.isRamp(c) ? '' : String(c.speed), (v) => v && hooks.edit('速さ', () => { for (const x of Proj.linked(p, c)) Proj.setSpeed(p, x, parseFloat(v)); }))
         : null,
     ));
     if (c.link) root.append(h('button', { class: 'block', onclick: () => hooks.edit('リンク解除', () => Proj.unlink(p, [c.id])) }, '映像と音声のリンクを外す'));

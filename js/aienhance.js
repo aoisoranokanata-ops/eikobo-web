@@ -17,8 +17,9 @@ const AiEnhance = (() => {
   };
   const MAX_PIXELS = 1280 * 720;
   const TILE = 640, PAD = 12, SCALE = 4;     // 640×480 は 1 回で（区切るより少し速い）
-  let ortP = null, gpuInfo = null, sess = null, sessKey = '';
-  let warm = false;                // 作ったばかりの session の 1 回目は GPU の準備が入るので、速さを測らない
+  let ortP = null, gpuInfo = null;
+  const sessions = new Map();      // 種類 → session（小さい顔も直す時は 2 種類を使う）
+  const warm = new Set();                // 作ったばかりの session の 1 回目は GPU の準備が入るので、速さを測らない
 
   function loadOrt() {
     if (ortP) return ortP;
@@ -57,22 +58,21 @@ const AiEnhance = (() => {
   const fits = (w, h) => w * h <= MAX_PIXELS;
 
   async function session(kind) {
-    const key = kind;
-    if (sess && sessKey === key) return sess;
-    await release();
+    if (sessions.has(kind)) return sessions.get(kind);
+    if (sessions.size >= 2) await release();
     const o = await loadOrt();
     const g = await support();
     if (!g.webgpu) throw new Error('この端末のブラウザは WebGPU に対応していないので、AI 高画質化は使えません');
     const file = `models/${MODELS[kind][0]}${g.f16 ? '_fp16' : ''}.onnx`;
-    sess = await o.InferenceSession.create(file, { executionProviders: ['webgpu'] });
-    sessKey = key;
-    warm = false;
-    return sess;
+    const s = await o.InferenceSession.create(file, { executionProviders: ['webgpu'] });
+    sessions.set(kind, s);
+    return s;
   }
 
   async function release() {
-    if (sess) { try { await sess.release(); } catch { /* 済み */ } }
-    sess = null; sessKey = '';
+    for (const s of sessions.values()) { try { await s.release(); } catch { /* 済み */ } }
+    sessions.clear();
+    warm.clear();
   }
 
   let srcCanvas = null, outCanvas = null, tileCanvas = null;
@@ -80,9 +80,9 @@ const AiEnhance = (() => {
 
   /**
    * 絵 src（w×h、回転前）を 4 倍にして返す。kind = general / light / anime。
-   * dest（canvas）を渡すとそこへ描く。省略すると共有の canvas（すぐ描くこと）
+   * dest（canvas）を渡すとそこへ描く。省略すると共有の canvas（すぐ描くこと）。quiet = 速さを覚えない（顔の切り出しなど小さい絵）
    */
-  async function enhance(src, w, h, kind, dest) {
+  async function enhance(src, w, h, kind, dest, quiet = false) {
     const o = await loadOrt();
     const s = await session(kind);
     w = Math.round(w); h = Math.round(h);
@@ -126,8 +126,7 @@ const AiEnhance = (() => {
         og.putImageData(img, x0 * SCALE, y0 * SCALE);
       }
     }
-    if (warm) learn(w * h, (performance.now() - t0) / 1000, kind);
-    warm = true;
+    if (!quiet) { if (warm.has(kind)) learn(w * h, (performance.now() - t0) / 1000, kind); warm.add(kind); }
     return oc;
   }
 

@@ -357,7 +357,7 @@ const AudioFx = (() => {
         const au = await processed(c.media, c.afx);
         if (!au) continue;
         const s = c.src_in - au.offset;
-        meter = measureBuffer(au.buffer, s, s + c.duration / Proj.fps(p) * c.speed, meter);
+        meter = measureBuffer(au.buffer, s, s + Proj.srcOff(c, c.duration, Proj.fps(p)), meter);
       }
       const lu = meter ? meter.integrated() : -Infinity;
       out.push({ clips: cl, lufs: isFinite(lu) ? lu : null });

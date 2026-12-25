@@ -509,11 +509,12 @@ const Timeline = (() => {
     const rate = r.peaks_rate || 100;
     const mid = y + 16 + (h - 18) / 2;
     const amp = (h - 20) / 2;
-    const span = c.speed / (ppf * F()) * rate;     // 1 画素あたりの値の数
+    const span1 = rate / (ppf * F());              // 等速の時の、1 画素あたりの値の数
     g.fillStyle = 'rgba(210,255,225,0.75)';
     const a = Math.max(Math.floor(cx0), Math.floor(x0)), b = Math.min(Math.ceil(cx1), Math.ceil(x1));
     for (let x = a; x < b; x++) {
       const s = Proj.srcAt(p, c, frameAt(x)) - (r.audio_offset || 0);
+      const span = span1 * Proj.speedAt(c, frameAt(x) - c.start);
       let i0 = Math.floor(s * rate);
       const i1 = Math.max(i0 + 1, Math.floor(s * rate + span));
       let m = 0;
@@ -573,8 +574,10 @@ const Timeline = (() => {
     g.font = '11px -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif';
     g.textBaseline = 'middle';
     const label = c.name || (c.text ? (kind === 'sub' ? '字幕' : 'テキスト') + (c.motion ? ' ★' : '') + ((c.style || {}).speaker ? '・' + c.style.speaker : '') : '') || (p.media[c.media] && p.media[c.media].name) || '';
-    const fx = c.afx && (c.afx.eq || c.afx.comp || c.afx.denoise) ? '  FX' : '';
-    g.fillText(label + (c.speed !== 1 ? `（${c.speed}倍）` : '') + fx + (c.volume_db ? `  ${c.volume_db > 0 ? '+' : ''}${Math.round(c.volume_db * 10) / 10}dB` : ''), Math.max(x0, HEAD_W) + 5, y + 8);
+    const fx = (c.afx && (c.afx.eq || c.afx.comp || c.afx.denoise)) || (c.fx && c.fx.length) ? '  FX' : '';
+    const x2 = (v) => Math.round(v * 100) / 100;
+    const spd = Proj.isRamp(c) ? `（${x2(c.speed)}→${x2(c.speed_end)}倍）` : c.speed !== 1 ? `（${x2(c.speed)}倍）` : '';
+    g.fillText(label + spd + fx + (c.volume_db ? `  ${c.volume_db > 0 ? '+' : ''}${Math.round(c.volume_db * 10) / 10}dB` : ''), Math.max(x0, HEAD_W) + 5, y + 8);
     // フェードの斜線
     g.strokeStyle = 'rgba(255,255,255,0.7)';
     g.lineWidth = 1;
